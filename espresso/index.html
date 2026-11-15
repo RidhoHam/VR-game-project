@@ -41,7 +41,22 @@
       overscroll-behavior: none; -webkit-font-smoothing: antialiased;
     }
     #app { position: fixed; inset: 0; }
-    #app canvas { display: block; touch-action: none; cursor: none; }
+    #app canvas { display: block; touch-action: none; cursor: grab; }
+    body.cursor-locked #app canvas { cursor: none; }
+    body.cursor-free #app canvas { cursor: crosshair; }
+
+    /* Stereo Split-Screen Reticle Twin & Divider */
+    #stereo-divider, #reticle-right-eye { display: none; }
+    body.stereo-active #stereo-divider {
+      display: block; position: fixed; top: 0; bottom: 0; left: 50%; width: 2px;
+      background: rgba(255, 255, 255, 0.25); z-index: 4; pointer-events: none;
+    }
+    body.stereo-active #reticle { left: 25% !important; top: 50% !important; }
+    body.stereo-active #reticle-right-eye {
+      display: flex; position: fixed; left: 75%; top: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; z-index: 5; flex-direction: column; align-items: center;
+    }
+    #reticle-right-eye svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .75)); }
 
     /* Center Reticle + Single Compact Non-Blocking Context Pill */
     #reticle {
@@ -179,9 +194,35 @@
     #utility-bar button:hover, #vr-btn-host:hover { background: var(--ink-5) !important; }
     #utility-bar button:active { transform: scale(.96); }
 
+    /* Always-Visible Compact Walk, Look & Station Nav Dock */
+    #nav-dock {
+      position: fixed; bottom: 12px; left: 12px; right: 12px; z-index: 7;
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;
+      pointer-events: none;
+    }
+    #nav-dock.hidden { display: none; }
+    .nav-cluster {
+      display: flex; align-items: center; gap: 5px; padding: 5px; border-radius: 8px;
+      background: rgb(25 25 24 / .90); box-shadow: var(--shadow-card); pointer-events: auto;
+      flex-wrap: wrap;
+    }
+    .nav-btn {
+      height: 28px; min-width: 28px; padding: 0 8px; border-radius: 5px; border: none;
+      background: var(--ink-3); box-shadow: var(--shadow-control); color: var(--ink-12);
+      font-size: 11px; line-height: 28px; font-weight: 500; font-family: ui-monospace, monospace;
+      cursor: pointer; user-select: none; touch-action: none;
+      transition: background-color 120ms var(--ease-out), transform 100ms var(--ease-out);
+    }
+    .nav-btn:hover { background: var(--ink-4); }
+    .nav-btn:active, .nav-btn.active { background: #14262e; color: #72d4ff; box-shadow: 0 0 0 0.5px #2d596b; }
+    .nav-btn.primary-act { background: var(--ink-12); color: var(--ink-1); font-weight: 600; }
+    .nav-sep { width: 1px; height: 18px; background: var(--ink-5); margin: 0 2px; }
+    #dpad-wrap { display: grid; grid-template-columns: repeat(3, 28px); gap: 3px; }
+    #dpad-wrap .nav-btn { padding: 0; text-align: center; }
+
     /* Bottom-Center Tinted Toast Pill (Never Covers Center Viewport) */
     #toast {
-      position: fixed; bottom: 16px; left: 50%; transform: translate(-50%, 8px);
+      position: fixed; bottom: 56px; left: 50%; transform: translate(-50%, 8px);
       opacity: 0; pointer-events: none; z-index: 12; max-width: min(420px, calc(100vw - 24px));
       padding: 7px 13px; border-radius: 999px;
       background: var(--toast-bg); box-shadow: 0 0 0 0.5px var(--toast-edge), 0 4px 8px -4px rgb(0 0 0 / .5);
@@ -302,6 +343,8 @@
       .modal-actions { flex-direction: column-reverse; }
       .modal-actions button { width: 100%; }
       .key-grid, .settings-grid { grid-template-columns: 1fr; }
+      #nav-dock { bottom: 8px; left: 8px; right: 8px; flex-direction: column; align-items: stretch; gap: 6px; }
+      .nav-cluster { justify-content: space-between; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { transition-duration: 0.01ms !important; }
@@ -334,6 +377,13 @@
       <div id="reticle-bar" class="hidden"><div id="reticle-bar-fill"></div></div>
     </div>
   </div>
+  <div id="stereo-divider"></div>
+  <div id="reticle-right-eye">
+    <svg viewBox="0 0 42 42">
+      <circle cx="21" cy="21" r="15.9" fill="none" stroke="rgba(255,255,255,0.24)" stroke-width="2.2" />
+      <circle id="reticle-dot-r" cx="21" cy="21" r="2.4" fill="#eeeeec" />
+    </svg>
+  </div>
 
   <!-- Top-Left Active Order Ticket (Collapsible Tactile Card) -->
   <div id="ticket-panel">
@@ -364,7 +414,33 @@
     <div class="shift-bar-track"><div id="shift-bar-fill"></div></div>
     <div id="utility-bar">
       <button id="btn-settings" type="button">Settings</button>
+      <button id="btn-stereo" type="button" title="Toggle Split-Screen Stereo VR [V]">Stereo: OFF</button>
       <button id="btn-mode" type="button">Showcase</button>
+    </div>
+  </div>
+
+  <!-- Compact Navigation, Cursor Mode & Touch/Desktop Walk Dock -->
+  <div id="nav-dock" class="hidden">
+    <div class="nav-cluster">
+      <div id="dpad-wrap" aria-label="Walk Controls">
+        <button class="nav-btn" type="button" data-hold-key="ArrowLeft" title="Putar Kiri">↺</button>
+        <button class="nav-btn" type="button" data-hold-key="KeyW" title="Maju [W]">▲</button>
+        <button class="nav-btn" type="button" data-hold-key="ArrowRight" title="Putar Kanan">↻</button>
+        <button class="nav-btn" type="button" data-hold-key="KeyA" title="Geser Kiri [A]">◀</button>
+        <button class="nav-btn" type="button" data-hold-key="KeyS" title="Mundur [S]">▼</button>
+        <button class="nav-btn" type="button" data-hold-key="KeyD" title="Geser Kanan [D]">▶</button>
+      </div>
+      <span class="nav-sep"></span>
+      <button id="dock-act" class="nav-btn primary-act" type="button" title="Tap / Hold Interaksi [Space]">Tap / Hold</button>
+      <button id="dock-return" class="nav-btn" type="button" title="Kembalikan Alat [R]">Drop [R]</button>
+    </div>
+    <div class="nav-cluster">
+      <button class="nav-btn active" type="button" data-jump-hs="0">1 Grinder</button>
+      <button class="nav-btn" type="button" data-jump-hs="1">2 Espresso</button>
+      <button class="nav-btn" type="button" data-jump-hs="2">3 Cold</button>
+      <button class="nav-btn" type="button" data-jump-hs="3">4 Serve</button>
+      <span class="nav-sep"></span>
+      <button id="btn-cursor-lock" class="nav-btn active" type="button" title="Ganti Center FPS Lock / Free Cursor [F]">Cursor: Center FPS</button>
     </div>
   </div>
 
@@ -392,11 +468,14 @@
     <div class="modal-card">
       <h2>Settings &amp; controls</h2>
       <p>Adjust gaze-dwell aim assist, audio feedback, or teleport directly between stations.</p>
-      <div class="settings-section-title">Gameplay</div>
+      <div class="settings-section-title">Gameplay, Cursor &amp; Performance</div>
       <div class="settings-grid">
         <button id="btn-dwell" class="setting-btn active" type="button"><span>Auto point dwell</span><small id="lbl-dwell">ON</small></button>
+        <button id="btn-cursor-mode" class="setting-btn active" type="button"><span>Cursor control</span><small id="lbl-cursor-mode">CENTER FPS</small></button>
+        <button id="btn-quality" class="setting-btn" type="button"><span>Graphics quality</span><small id="lbl-quality">BALANCED</small></button>
+        <button id="btn-stereo-modal" class="setting-btn" type="button"><span>Stereo split VR</span><small id="lbl-stereo">OFF</small></button>
         <button id="btn-mute" class="setting-btn" type="button"><span>ASMR audio</span><small id="lbl-mute">ON</small></button>
-        <button id="btn-bottom-hud" class="setting-btn" type="button"><span>Bottom strip</span><small id="lbl-bottom-hud">HIDDEN</small></button>
+        <button id="btn-bottom-hud" class="setting-btn" type="button"><span>Telemetry strip</span><small id="lbl-bottom-hud">HIDDEN</small></button>
         <button id="btn-guide-arrow" class="setting-btn active" type="button"><span>3D arrow</span><small id="lbl-guide-arrow">ON</small></button>
       </div>
       <div class="settings-section-title">Station jump</div>
@@ -408,12 +487,12 @@
       </div>
       <div class="settings-section-title">Controls</div>
       <div class="key-grid">
-        <div class="key-pill"><b>Look</b> Mouse, arrows, or VR head</div>
-        <div class="key-pill"><b>Move</b> WASD, L-stick, or keys 1–4</div>
-        <div class="key-pill"><b>Auto point</b> Hover 0.45s to tap or hold</div>
-        <div class="key-pill"><b>Manual</b> Left click, Space, or VR trigger</div>
-        <div class="key-pill"><b>VR</b> R-stick snap · Grip drop</div>
-        <div class="key-pill"><b>Shortcuts</b> R return tool · C ink · H HUD</div>
+        <div class="key-pill"><b>Look</b> Click bar to Lock Cursor, drag, arrows, or VR head</div>
+        <div class="key-pill"><b>Walk</b> WASD, Click Floor Ring, Underfoot Ring, or D-Pad</div>
+        <div class="key-pill"><b>Auto point</b> Hover 0.45s at center reticle to tap/hold</div>
+        <div class="key-pill"><b>Manual</b> Left click, Space, Tap button, or VR trigger</div>
+        <div class="key-pill"><b>VR / Stereo</b> WebXR headset or Stereo Split [V]</div>
+        <div class="key-pill"><b>Shortcuts</b> F cursor mode · R drop · C ink · H strip</div>
       </div>
       <div class="modal-actions">
         <button id="settings-restart" class="btn-secondary" type="button">Clear tray</button>
@@ -430,10 +509,10 @@
         Grind single-origin beans, pull 9-bar shots, steam microfoam, and serve five 2026 creations across desktop, mobile, or WebXR VR.
       </p>
       <div class="key-grid">
-        <div class="key-pill"><b>Look</b> Mouse, arrows, or VR head</div>
-        <div class="key-pill"><b>Move</b> WASD or keys 1–4</div>
-        <div class="key-pill"><b>Interact</b> Aim dwell, click, or Space</div>
-        <div class="key-pill"><b>Tools</b> R return · C ink · H HUD</div>
+        <div class="key-pill"><b>Look</b> Click 3D view for Center FPS Lock, or drag/arrows</div>
+        <div class="key-pill"><b>Walk</b> WASD, Click Floor, Underfoot Ring, or D-Pad</div>
+        <div class="key-pill"><b>Interact</b> Center reticle dwell (0.45s), Click, or Space</div>
+        <div class="key-pill"><b>VR &amp; Mode</b> V Stereo Split · F Cursor Mode · R Drop</div>
       </div>
       <div class="modal-actions">
         <button id="back-to-hub" class="btn-secondary" type="button" onclick="window.location.href = location.pathname.includes('/dist') ? '../../' : '../'">← Game Selector</button>

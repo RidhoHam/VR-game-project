@@ -44,7 +44,7 @@ function finalizeTex(canvas, isColor = true, repeatX = 1, repeatY = 1) {
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = isColor ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  tex.anisotropy = 4;
+  tex.anisotropy = 2;
   tex.needsUpdate = true;
   return tex;
 }
@@ -83,7 +83,7 @@ export class TexturesPBR {
     const key = `wood:${variant}:${repeatX}:${repeatY}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    const size = 512;
+    const size = 256;
     const colC = makeCanvas(size, size);
     const roughC = makeCanvas(size, size);
     const colCtx = colC.getContext('2d');
@@ -97,8 +97,8 @@ export class TexturesPBR {
       : { base: [88, 52, 31], dark: [42, 23, 13], roughBase: 0.28 };
 
     for (let y = 0; y < size; y++) {
-      const plankRow = Math.floor(y / 128);
-      const plankSeam = (y % 128) < 2;
+      const plankRow = Math.floor(y / 64);
+      const plankSeam = (y % 64) < 1;
       for (let x = 0; x < size; x++) {
         const u = x / size;
         const v = y / size;
@@ -149,7 +149,7 @@ export class TexturesPBR {
     const key = `herringbone:${repeatX}:${repeatY}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    const size = 512;
+    const size = 256;
     const colC = makeCanvas(size, size);
     const roughC = makeCanvas(size, size);
     const colCtx = colC.getContext('2d');
@@ -158,8 +158,8 @@ export class TexturesPBR {
     const roughImg = roughCtx.createImageData(size, size);
     const heights = new Float32Array(size * size);
 
-    const pw = 64;
-    const ph = 16;
+    const pw = 32;
+    const ph = 8;
     for (let y = 0; y < size; y++) {
       for (let x = 0; x < size; x++) {
         // Diagonal herringbone coordinates
@@ -221,7 +221,7 @@ export class TexturesPBR {
     const key = `steel:${repeatX}:${repeatY}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    const size = 512;
+    const size = 256;
     const colC = makeCanvas(size, size);
     const roughC = makeCanvas(size, size);
     const colCtx = colC.getContext('2d');
@@ -381,7 +381,7 @@ export class TexturesPBR {
     const key = `plaster:${repeatX}:${repeatY}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    const size = 512;
+    const size = 256;
     const colC = makeCanvas(size, size);
     const roughC = makeCanvas(size, size);
     const colCtx = colC.getContext('2d');
@@ -435,7 +435,7 @@ export class TexturesPBR {
     const key = `marble:${repeatX}:${repeatY}`;
     if (this.cache.has(key)) return this.cache.get(key);
 
-    const size = 512;
+    const size = 256;
     const colC = makeCanvas(size, size);
     const roughC = makeCanvas(size, size);
     const colCtx = colC.getContext('2d');

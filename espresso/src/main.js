@@ -13,12 +13,13 @@ import { FloatingHUD3D } from './FloatingHUD3D.js';
 const container = document.getElementById('app');
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+const isCoarseOrMobile = window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 768;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarseOrMobile ? 1.15 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.06;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !isCoarseOrMobile;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
 container.appendChild(renderer.domElement);
 
@@ -29,6 +30,11 @@ scene.add(playerRig);
 const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.04, 40);
 camera.position.set(0, 1.62, 0);
 playerRig.add(camera);
+
+const stereoCamera = new THREE.StereoCamera();
+stereoCamera.eyeSep = 0.064;
+let stereoEnabled = false;
+let qualityLevel = isCoarseOrMobile ? 'lite' : 'balanced';
 
 const textures = new TexturesPBR();
 const matRegistry = new AdaptiveMaterialRegistry();
@@ -51,6 +57,58 @@ document.getElementById('utility-bar').appendChild(vrBtn);
 const startScreen = document.getElementById('start-screen');
 const finishScreen = document.getElementById('finish-screen');
 const reticleEl = document.getElementById('reticle');
+const navDockEl = document.getElementById('nav-dock');
+
+function setQuality(level) {
+  qualityLevel = level;
+  const sun = world.sunLight;
+  if (level === 'lite') {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.0));
+    renderer.shadowMap.enabled = false;
+    if (sun) sun.castShadow = false;
+    matRegistry.setLowPassMode(true);
+  } else if (level === 'balanced') {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    renderer.shadowMap.enabled = true;
+    if (sun) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    matRegistry.setLowPassMode(true);
+  } else {
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
+    renderer.shadowMap.enabled = true;
+    if (sun) {
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    matRegistry.setLowPassMode(false);
+  }
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  syncUtilityUI();
+}
+
+function toggleStereoMode() {
+  stereoEnabled = !stereoEnabled;
+  document.body.classList.toggle('stereo-active', stereoEnabled);
+  if (stereoEnabled) {
+    matRegistry.setLowPassMode(true);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.15));
+  } else {
+    setQuality(qualityLevel);
+    renderer.setScissorTest(false);
+    renderer.setViewport(0, 0, window.innerWidth, window.innerHeight);
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+  }
+  syncUtilityUI();
+}
+reticle.onToggleStereo = toggleStereoMode;
+reticle.onCursorModeChange = () => syncUtilityUI();
 
 function beginPlay(mode) {
   audio.unlock();
@@ -58,6 +116,7 @@ function beginPlay(mode) {
   startScreen.classList.add('hidden');
   finishScreen.classList.add('hidden');
   reticleEl.classList.remove('hidden');
+  navDockEl?.classList.remove('hidden');
   reticle.uiModalOpen = false;
   if (!recipes.orderAccepted) {
     reticle.teleportToHotspot(3, true);
@@ -69,10 +128,10 @@ function beginPlay(mode) {
   floatingHud.notify(
     mode === 'showcase' ? 'Shift Kasir & Barista Dimulai' : 'Free-Play Sandbox Ready',
     mode === 'showcase'
-      ? 'Lihat Tablet POS di kasir & tap untuk terima pesanan #01!'
+      ? 'Klik bar untuk kunci kursor • Gunakan WASD / D-Pad / klik lantai untuk berjalan!'
       : 'All syrups, -86°C chiller, & tools unlocked!',
     'info',
-    4.2
+    4.6
   );
 }
 
@@ -81,6 +140,7 @@ recipes.onAllCompleted = ({ completed, hygiene }) => {
   if (document.pointerLockElement) document.exitPointerLock?.();
   reticle.uiModalOpen = true;
   reticleEl.classList.add('hidden');
+  navDockEl?.classList.add('hidden');
   const txt = document.getElementById('finish-summary-text');
   if (txt) {
     txt.textContent = `Completed ${completed}/5 Signature 2026 Drinks with +${hygiene} Hygiene & Craft bonus. Ring the Brass Bell to orbit your Oak Serving Tray or switch to Free-Play Sandbox!`;
@@ -94,6 +154,7 @@ document.getElementById('start-sandbox')?.addEventListener('click', () => beginP
 document.getElementById('finish-orbit')?.addEventListener('click', () => {
   finishScreen.classList.add('hidden');
   reticleEl.classList.remove('hidden');
+  navDockEl?.classList.remove('hidden');
   reticle.uiModalOpen = false;
   reticle.enterOrbit();
 });
@@ -110,6 +171,7 @@ renderer.xr.addEventListener('sessionstart', () => {
   startScreen.classList.add('hidden');
   finishScreen.classList.add('hidden');
   settingsScreen?.classList.add('hidden');
+  navDockEl?.classList.add('hidden');
   reticle.onXRSessionStart();
   if (!recipes.orderAccepted) {
     reticle.teleportToHotspot(3, true);
@@ -117,7 +179,8 @@ renderer.xr.addEventListener('sessionstart', () => {
   camera.position.set(0, 0, 0);
 });
 renderer.xr.addEventListener('sessionend', () => {
-  matRegistry.setLowPassMode(false);
+  setQuality(qualityLevel);
+  if (!reticle.uiModalOpen) navDockEl?.classList.remove('hidden');
   reticle.onXRSessionEnd();
   camera.position.set(0, 1.62, 0);
 });
@@ -136,6 +199,11 @@ const bottomHud = document.getElementById('bottom-hud');
 const btnSettings = document.getElementById('btn-settings');
 const btnMode = document.getElementById('btn-mode');
 const btnDwell = document.getElementById('btn-dwell');
+const btnCursorMode = document.getElementById('btn-cursor-mode');
+const btnCursorLock = document.getElementById('btn-cursor-lock');
+const btnQuality = document.getElementById('btn-quality');
+const btnStereo = document.getElementById('btn-stereo');
+const btnStereoModal = document.getElementById('btn-stereo-modal');
 const btnMute = document.getElementById('btn-mute');
 const btnBottomHud = document.getElementById('btn-bottom-hud');
 const btnGuideArrow = document.getElementById('btn-guide-arrow');
@@ -145,6 +213,24 @@ const syncUtilityUI = () => {
   btnDwell?.classList.toggle('active', reticle.gazeDwellEnabled);
   const lblDwell = document.getElementById('lbl-dwell');
   if (lblDwell) lblDwell.textContent = reticle.gazeDwellEnabled ? 'ON' : 'OFF';
+
+  const isFps = reticle.cursorMode === 'fps';
+  btnCursorMode?.classList.toggle('active', isFps);
+  const lblCursor = document.getElementById('lbl-cursor-mode');
+  if (lblCursor) lblCursor.textContent = isFps ? 'CENTER FPS' : 'FREE AIM';
+  if (btnCursorLock) {
+    btnCursorLock.classList.toggle('active', isFps);
+    btnCursorLock.textContent = isFps ? (reticle.pointerLocked ? 'Cursor: LOCKED' : 'Cursor: Center FPS') : 'Cursor: Free Aim';
+  }
+
+  btnQuality?.classList.toggle('active', qualityLevel !== 'balanced');
+  const lblQuality = document.getElementById('lbl-quality');
+  if (lblQuality) lblQuality.textContent = qualityLevel.toUpperCase();
+
+  btnStereoModal?.classList.toggle('active', stereoEnabled);
+  if (btnStereo) btnStereo.textContent = `Stereo: ${stereoEnabled ? 'ON' : 'OFF'}`;
+  const lblStereo = document.getElementById('lbl-stereo');
+  if (lblStereo) lblStereo.textContent = stereoEnabled ? 'ON' : 'OFF';
 
   btnMute?.classList.toggle('active', !audio.muted);
   const lblMute = document.getElementById('lbl-mute');
@@ -158,12 +244,17 @@ const syncUtilityUI = () => {
   btnGuideArrow?.classList.toggle('active', floatingHud.guidanceEnabled);
   const lblArrow = document.getElementById('lbl-guide-arrow');
   if (lblArrow) lblArrow.textContent = floatingHud.guidanceEnabled ? 'ON' : 'OFF';
+
+  document.querySelectorAll('#nav-dock [data-jump-hs]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.jumpHs) === reticle.activeHotspot);
+  });
 };
 
 const openSettings = () => {
   if (document.pointerLockElement) document.exitPointerLock?.();
   reticle.uiModalOpen = true;
   reticleEl.classList.add('hidden');
+  navDockEl?.classList.add('hidden');
   syncUtilityUI();
   settingsScreen?.classList.remove('hidden');
 };
@@ -171,6 +262,7 @@ const openSettings = () => {
 const closeSettings = () => {
   settingsScreen?.classList.add('hidden');
   reticleEl.classList.remove('hidden');
+  navDockEl?.classList.remove('hidden');
   reticle.uiModalOpen = false;
   syncUtilityUI();
 };
@@ -202,6 +294,35 @@ btnDwell?.addEventListener('click', (e) => {
   reticle.gazeDwellEnabled = !reticle.gazeDwellEnabled;
   syncUtilityUI();
 });
+btnCursorMode?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  reticle.toggleCursorMode();
+  syncUtilityUI();
+});
+btnCursorLock?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  reticle.toggleCursorMode();
+  syncUtilityUI();
+});
+btnQuality?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  const order = ['lite', 'balanced', 'ultra'];
+  const next = order[(order.indexOf(qualityLevel) + 1) % order.length];
+  setQuality(next);
+  floatingHud.notify('Graphics Quality', `Mode ${next.toUpperCase()} aktif`, 'info', 2.0);
+});
+btnStereo?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  toggleStereoMode();
+});
+btnStereoModal?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  toggleStereoMode();
+});
 btnMute?.addEventListener('click', (e) => {
   e.stopPropagation();
   audio.unlock();
@@ -223,16 +344,68 @@ document.querySelectorAll('[data-jump-hs]').forEach((btn) => {
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
     const idx = Number(btn.dataset.jumpHs);
-    closeSettings();
-    if (!Number.isNaN(idx)) reticle.teleportToHotspot(idx);
+    if (!settingsScreen?.classList.contains('hidden')) closeSettings();
+    if (!Number.isNaN(idx)) {
+      reticle.teleportToHotspot(idx);
+      syncUtilityUI();
+    }
   });
 });
+
+// Virtual D-Pad / Look & Action buttons for pure mouse/touch play
+document.querySelectorAll('[data-hold-key]').forEach((btn) => {
+  const code = btn.dataset.holdKey;
+  const startHold = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    audio.unlock();
+    reticle.keys.add(code);
+    btn.classList.add('active');
+  };
+  const endHold = (e) => {
+    e?.stopPropagation?.();
+    reticle.keys.delete(code);
+    btn.classList.remove('active');
+  };
+  btn.addEventListener('pointerdown', startHold);
+  btn.addEventListener('pointerup', endHold);
+  btn.addEventListener('pointerleave', endHold);
+  btn.addEventListener('pointercancel', endHold);
+});
+const dockActBtn = document.getElementById('dock-act');
+if (dockActBtn) {
+  dockActBtn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    audio.unlock();
+    reticle._onTriggerDown();
+  });
+  const endAct = (e) => {
+    e.stopPropagation();
+    reticle._onTriggerUp();
+  };
+  dockActBtn.addEventListener('pointerup', endAct);
+  dockActBtn.addEventListener('pointercancel', endAct);
+}
+document.getElementById('dock-return')?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  audio.unlock();
+  if (reticle.held?.isTool) {
+    reticle._returnHeldToolHome();
+    audio.playPlace('metal');
+    floatingHud.notify('Tool Returned', 'Returned tool to Home Socket', 'info', 1.8);
+  }
+});
+
+setQuality(qualityLevel);
 syncUtilityUI();
 
 window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  camera.aspect = stereoEnabled ? (w * 0.5) / h : w / h;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setSize(w, h);
 });
 
 const clock = new THREE.Clock();
@@ -242,10 +415,10 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05);
   const time = clock.elapsedTime;
 
-  if (!renderer.xr.isPresenting && !matRegistry.isLowPassMode) {
-    if (dt > 0.036) slowFrames++;
+  if (!renderer.xr.isPresenting && qualityLevel === 'balanced') {
+    if (dt > 0.04) slowFrames++;
     else slowFrames = Math.max(0, slowFrames - 1);
-    if (slowFrames > 45) matRegistry.setLowPassMode(true);
+    if (slowFrames > 55) setQuality('lite');
   }
 
   reticle.update(dt, time);
@@ -275,7 +448,27 @@ renderer.setAnimationLoop(() => {
   }
   floatingHud.update(dt, renderer.xr.isPresenting);
 
-  renderer.render(scene, camera);
+  if (stereoEnabled && !renderer.xr.isPresenting) {
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const halfW = Math.floor(w * 0.5);
+    camera.aspect = halfW / h;
+    camera.updateProjectionMatrix();
+    scene.updateMatrixWorld();
+    stereoCamera.update(camera);
+
+    renderer.setScissorTest(true);
+    renderer.setViewport(0, 0, halfW, h);
+    renderer.setScissor(0, 0, halfW, h);
+    renderer.render(scene, stereoCamera.cameraL);
+
+    renderer.setViewport(halfW, 0, w - halfW, h);
+    renderer.setScissor(halfW, 0, w - halfW, h);
+    renderer.render(scene, stereoCamera.cameraR);
+    renderer.setScissorTest(false);
+  } else {
+    renderer.render(scene, camera);
+  }
 });
 
 window.__baristaDebug = {

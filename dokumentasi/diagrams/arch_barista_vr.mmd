@@ -1,0 +1,11 @@
+flowchart LR
+    HUB["Nintendo Hub<br/>(index.html)"] --> MAIN["src/main.js<br/>Renderer, WebXR VRButton,<br/>Render Loop"]
+    MAIN --> CTRL["SingleReticleController.js<br/>Gaze Dwell, POV Socket,<br/>WebXR Input &amp; Haptics"]
+    MAIN --> WORLD["WorldBuilder.js<br/>Interior Kafe &amp;<br/>Work Sockets"]
+    MAIN --> REC["RecipeOrderSystem.js<br/>State Tiket, POS &amp;<br/>3D Arrow Guide"]
+    MAIN --> HUD["FloatingHUD3D.js<br/>3D Tooltip &amp; Toast<br/>untuk Mode VR"]
+    CTRL --> EQUIP["EquipmentManager.js<br/>Mesin Espresso, Grinder,<br/>Portafilter &amp; Skala"]
+    CTRL --> ING["IngredientsSystem.js<br/>Gelas, Sirup, Es,<br/>Pour Stream FX"]
+    ING --> SHAD["FluidAndFoamShaders.js<br/>Adaptive Glass, Liquid GLSL,<br/>FoamCanvas &amp; Pudding"]
+    WORLD --> TEX["TexturesPBR.js<br/>Canvas PBR &amp; Normal Maps"]
+    CTRL --> AUD["AudioEngine.js<br/>ASMR Web Audio Loops"]

@@ -4,7 +4,7 @@ export class AdaptiveMaterialRegistry {
   constructor() {
     this.glassMaterials = [];
     this.iceMaterials = [];
-    this.isLowPassMode = false;
+    this.isLowPassMode = true;
   }
 
   createGlassMaterial(opts = {}) {

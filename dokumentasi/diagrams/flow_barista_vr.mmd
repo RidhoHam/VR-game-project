@@ -1,0 +1,29 @@
+flowchart TD
+    subgraph START ["1. Masuk &amp; Pemilihan Mode"]
+        direction LR
+        S(["Mulai<br/>(Start Screen)"]) --> P["Pilih Mode:<br/>Showcase / Sandbox"] --> R["Loop Frame:<br/>WebXR Poll &amp; Reticle"]
+    end
+
+    subgraph ACT ["2. Interaksi Stasiun &amp; Single-Reticle Craft"]
+        direction LR
+        D{"Raycast Target &amp;<br/>Dwell 0.45s?"}
+        D -->|"POS Tablet"| T["Terima Tiket<br/>Pesanan #01-#05"]
+        D -->|"Grinder / Espresso"| E["Dosing, Tamp &amp;<br/>Ekstraksi 9-Bar"]
+        D -->|"Susu / Sirup / Es"| F["Pour Stream &amp;<br/>Liquid Shader"]
+        D -->|"Etching / Stencil"| C["Lukis FoamCanvas<br/>512x512"]
+        D -->|"Serving Tray"| V["Validasi Resep &amp;<br/>Skor Hygiene"]
+    end
+
+    subgraph FINISH ["3. Evaluasi Progres Shift"]
+        direction LR
+        END{"5/5 Showcase<br/>Selesai?"}
+        END -->|"Ya"| WIN(["Finish Modal &amp;<br/>Bell Orbit"])
+    end
+
+    R --> D
+    T --> END
+    E --> END
+    F --> END
+    C --> END
+    V --> END
+    END -->|"Belum"| R

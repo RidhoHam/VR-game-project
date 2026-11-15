@@ -188,7 +188,7 @@ export class IngredientsSystem {
     // Citrus Orange/Lime Slice attachment
     const citrus = new THREE.Mesh(
       new THREE.CylinderGeometry(0.022, 0.022, 0.005, 18),
-      new THREE.MeshPhysicalMaterial({ color: 0xff8c1a, roughness: 0.25, transmission: 0.4, transparent: true, opacity: 0.92 })
+      new THREE.MeshStandardMaterial({ color: 0xff8c1a, roughness: 0.28, transparent: true, opacity: 0.92 })
     );
     citrus.rotation.z = 0.65;
     citrus.position.set(-rTop * 0.52, h * 0.88, 0);

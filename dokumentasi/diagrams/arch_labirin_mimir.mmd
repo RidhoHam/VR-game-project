@@ -1,0 +1,6 @@
+flowchart LR
+    HUB["Nintendo Hub<br/>(index.html + hub/)"] --> HTML["LabirinMimir/index.html<br/>&amp; css/style.css"]
+    HTML --> GAME["js/vr-game.js<br/>WebXR, Stereo, Collision,<br/>BFS AI, Gaze &amp; Combat"]
+    GAME -->|"buildChimeraMonster()<br/>animateChimeraMonster()"| MON["js/monster.js<br/>Sculpted Head, Dual Face,<br/>Cutout Aura"]
+    GAME -->|"startBGMCycle()<br/>triggerApproach/Scare()<br/>playSfx()"| AUD["js/audio.js<br/>3-Channel MP3 &amp;<br/>Web Audio SFX"]
+    GAME -->|"THREE.WebGLRenderer<br/>WebXR / StereoEffect"| OUT(["Viewport 3D VR<br/>&amp; Spatial HUD"])

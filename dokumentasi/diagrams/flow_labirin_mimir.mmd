@@ -1,0 +1,27 @@
+flowchart TD
+    subgraph INIT ["1. Masuk &amp; Persiapan"]
+        direction LR
+        S(["Mulai<br/>(Landing VR)"]) --> I["Inisialisasi Scene,<br/>NavGrid &amp; Audio"] --> L["Lobby 3D VR<br/>(Tatap MULAI MAIN)"]
+    end
+
+    subgraph PLAY ["2. Loop Gameplay &amp; Interaksi Tatap (0.45s)"]
+        direction LR
+        G["Update Gaze Raycast<br/>&amp; Locomotion"] --> D{"Target<br/>Tatapan?"}
+        D -->|"Cincin / Waypoint"| M["Gerak Player &amp;<br/>Kolisi AABB"]
+        D -->|"Fuse / Drop"| K["Ambil Fuse atau<br/>AK-47 / Panci / Lentera"]
+        D -->|"Chimera"| C["Tembak / Pukul /<br/>Lempar Lentera"]
+    end
+
+    subgraph EVAL ["3. AI Chimera &amp; Kondisi Akhir"]
+        direction LR
+        AI["Update Chimera<br/>BFS Pathfinding"] --> W{"3 Fuse &amp;<br/>Exit Gate?"}
+        W -->|"Ya"| WIN(["Layar Menang 3D<br/>&amp; Selesai"])
+        W -->|"Belum"| F{"Tertangkap<br/>Chimera?"}
+        F -->|"Ya"| LOSE(["Scare &amp; Layar Kalah<br/>&amp; Selesai"])
+    end
+
+    INIT --> PLAY
+    M --> EVAL
+    K --> EVAL
+    C --> EVAL
+    F -->|"Tidak"| G

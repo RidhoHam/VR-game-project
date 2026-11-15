@@ -20,11 +20,14 @@ export class SingleReticleController {
     this.raycaster.far = 4.6;
     this.centerNDC = new THREE.Vector2(0, 0);
 
-    // Camera look & keyboard state
+    // Camera look, walking & keyboard state
     this.yaw = 0.0;
     this.pitch = -0.22;
     this.activeHotspot = 0;
     this.teleportAnim = null;
+    this.walkTargetPos = null;
+    this.autoWalk = false;
+    this.cursorMode = 'fps'; // 'fps' (Center Cursor Lock like LabirinMimir) | 'free'
     this.keys = new Set();
     this.uiModalOpen = true;
     this.notifiedFlags = new Set();
@@ -304,16 +307,51 @@ export class SingleReticleController {
     }
   }
 
+  toggleCursorMode(mode = null) {
+    this.cursorMode = mode || (this.cursorMode === 'fps' ? 'free' : 'fps');
+    if (this.cursorMode === 'free') {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+      document.body.classList.add('cursor-free');
+    } else {
+      document.body.classList.remove('cursor-free');
+      this.cursorActive = false;
+      if (this.reticleEl) {
+        this.reticleEl.style.left = '50%';
+        this.reticleEl.style.top = '50%';
+      }
+      this.requestSafePointerLock();
+    }
+    this.onCursorModeChange?.();
+    this.hud?.notify(
+      this.cursorMode === 'fps' ? 'Center Cursor (FPS Lock)' : 'Free Cursor Mode',
+      this.cursorMode === 'fps' ? 'Klik bar untuk kunci kursor & putar pandangan; Esc lepas' : 'Gerakkan kursor bebas; klik kanan tahan untuk menoleh',
+      'info',
+      3.0
+    );
+  }
+
+  requestSafePointerLock() {
+    if (this.uiModalOpen || this.orbitActive || this.renderer.xr.isPresenting || this.cursorMode !== 'fps') return;
+    const dom = this.renderer.domElement;
+    if (!dom?.requestPointerLock || document.pointerLockElement === dom) return;
+    try {
+      const p = dom.requestPointerLock();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    } catch {}
+  }
+
   _bindEvents() {
     const dom = this.renderer.domElement;
 
     document.addEventListener('pointerlockchange', () => {
       this.pointerLocked = document.pointerLockElement === dom;
+      document.body.classList.toggle('cursor-locked', this.pointerLocked);
       if (this.pointerLocked && this.reticleEl) {
         this.cursorActive = false;
         this.reticleEl.style.left = '50%';
         this.reticleEl.style.top = '50%';
       }
+      this.onCursorModeChange?.();
     });
 
     dom.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -321,6 +359,12 @@ export class SingleReticleController {
     dom.addEventListener('mousedown', (e) => {
       if ((e.button !== 0 && e.button !== 2) || this.uiModalOpen) return;
       this.audio.unlock();
+      if (this.cursorMode === 'fps' && !this.pointerLocked && e.button === 0) {
+        this.requestSafePointerLock();
+        // If empty air or holding a tool, don't drop tool on initial pointer-lock click
+        const probe = this._raycastInteractive();
+        if (!probe && this.held?.isTool) return;
+      }
       this.lastMouse = { x: e.clientX, y: e.clientY };
       this.dragButton = e.button;
       if (e.button === 2) {
@@ -349,19 +393,19 @@ export class SingleReticleController {
     window.addEventListener('mousemove', (e) => {
       if (this.orbitActive || this.uiModalOpen) return;
       if (this.pointerLocked) {
-        const sens = this.softLockActive ? 0.00085 : 0.0021;
+        const sens = this.softLockActive ? 0.00085 : 0.0022;
         this.yaw -= e.movementX * sens;
         this.pitch = Math.max(-1.28, Math.min(1.05, this.pitch - e.movementY * sens));
       } else if (this.pointerDown && !this.isHolding && this.lastMouse) {
         const dx = e.clientX - this.lastMouse.x;
         const dy = e.clientY - this.lastMouse.y;
         this.lastMouse = { x: e.clientX, y: e.clientY };
-        const sens = this.softLockActive ? 0.0014 : 0.0032;
+        const sens = this.softLockActive ? 0.0014 : 0.0038;
         this.yaw -= dx * sens;
         this.pitch = Math.max(-1.28, Math.min(1.05, this.pitch - dy * sens));
         this.dragDist += Math.hypot(dx, dy);
-      } else if (!this.renderer.xr.isPresenting) {
-        // Free-aim reticle follows cursor directly — no clicks or pointer-lock required!
+      } else if (this.cursorMode === 'free' && !this.renderer.xr.isPresenting) {
+        // Free-aim cursor mode: reticle follows pointer across viewport
         const w = window.innerWidth || 1;
         const h = window.innerHeight || 1;
         this.cursorNDC.set((e.clientX / w) * 2 - 1, -(e.clientY / h) * 2 + 1);
@@ -369,6 +413,13 @@ export class SingleReticleController {
         if (this.reticleEl) {
           this.reticleEl.style.left = `${e.clientX}px`;
           this.reticleEl.style.top = `${e.clientY}px`;
+        }
+      } else {
+        // Center-Cursor FPS mode (before lock or after Esc): keep reticle locked centered like LabirinMimir
+        this.cursorActive = false;
+        if (this.reticleEl) {
+          this.reticleEl.style.left = '50%';
+          this.reticleEl.style.top = '50%';
         }
       }
     });
@@ -462,6 +513,10 @@ export class SingleReticleController {
           this.hud?.notify('Tool Returned', 'Returned tool to Home Socket', 'info', 2.0);
         } else if (e.code === 'KeyH') {
           document.getElementById('bottom-hud')?.classList.toggle('hidden');
+        } else if (e.code === 'KeyF') {
+          this.toggleCursorMode();
+        } else if (e.code === 'KeyV') {
+          this.onToggleStereo?.();
         } else if (e.code === 'KeyC' && this.held?.id === 'etch_pen') {
           this._cycleEtchMode();
         }
@@ -876,6 +931,17 @@ export class SingleReticleController {
     }
 
     // Default direct target prompts
+    if (data.kind === 'walk_floor') {
+      return { label: 'KLIK / TAP LANTAI: JALAN KE TITIK INI', color: '#33f3ff', holdKind: null, tapOnly: true };
+    }
+    if (data.kind === 'walk_toggle') {
+      return {
+        label: this.autoWalk ? 'TATAP / KLIK: BERHENTI JALAN' : 'TATAP / KLIK: JALAN OTOMATIS',
+        color: this.autoWalk ? '#4dff33' : '#33f3ff',
+        holdKind: null,
+        tapOnly: true,
+      };
+    }
     if (data.holdAction) {
       return { label: data.label, color: '#73f0ff', holdKind: data.holdAction };
     }
@@ -1035,7 +1101,36 @@ export class SingleReticleController {
     }
 
     // 3. Direct World / Device Interactions
+    if (data.kind === 'walk_floor' && hover.hit?.point) {
+      const p = hover.hit.point;
+      this.autoWalk = false;
+      this.walkTargetPos = new THREE.Vector3(
+        Math.max(-2.95, Math.min(3.15, p.x)),
+        0,
+        Math.max(0.62, Math.min(1.52, p.z))
+      );
+      if (this.world.walkToggleRingMesh) this.world.walkToggleRingMesh.material.color.setHex(0x33f3ff);
+      this.audio.playGrab();
+      return;
+    }
+    if (data.kind === 'walk_toggle') {
+      this.autoWalk = !this.autoWalk;
+      this.walkTargetPos = null;
+      if (this.world.walkToggleRingMesh) {
+        this.world.walkToggleRingMesh.material.color.setHex(this.autoWalk ? 0x39ff14 : 0x33f3ff);
+      }
+      this.audio.playGrab();
+      this.hud?.notify(
+        this.autoWalk ? 'Auto-Walk Aktif' : 'Auto-Walk Berhenti',
+        this.autoWalk ? 'Hadap ke kiri/kanan bar untuk jalan mengikuti pandangan' : 'Berhenti berjalan otomatis',
+        'info',
+        2.2
+      );
+      return;
+    }
     if (data.kind === 'teleport') {
+      this.autoWalk = false;
+      this.walkTargetPos = null;
       this.teleportToHotspot(data.hotspotIndex);
       return;
     }
@@ -1653,7 +1748,7 @@ export class SingleReticleController {
       return;
     }
 
-    // 2. Smooth Station Hotspot Teleportation or WASD + Arrow Key Bar Navigation
+    // Smooth Station Hotspot Teleportation, WASD, Floor Walk-Target & Auto-Walk Navigation
     if (this.teleportAnim) {
       const ta = this.teleportAnim;
       ta.elapsed += dt;
@@ -1669,7 +1764,7 @@ export class SingleReticleController {
       if (this.keys.has('ArrowUp')) this.pitch = Math.min(1.05, this.pitch + lookSpeed * 0.75 * dt);
       if (this.keys.has('ArrowDown')) this.pitch = Math.max(-1.28, this.pitch - lookSpeed * 0.75 * dt);
 
-      // WASD smooth behind-bar walking clamped safely inside bar corridor
+      // WASD / Virtual D-Pad behind-bar walking clamped safely inside bar corridor
       let moveF = 0;
       let moveR = 0;
       if (this.keys.has('KeyW')) moveF += 1;
@@ -1677,17 +1772,43 @@ export class SingleReticleController {
       if (this.keys.has('KeyD')) moveR += 1;
       if (this.keys.has('KeyA')) moveR -= 1;
       if ((moveF !== 0 || moveR !== 0) && !this.softLockActive) {
+        this.walkTargetPos = null;
+        this.autoWalk = false;
         const len = Math.hypot(moveF, moveR);
         moveF /= len;
         moveR /= len;
-        const speed = 1.65;
+        const speed = 1.75;
         const sinY = Math.sin(this.yaw);
         const cosY = Math.cos(this.yaw);
         const dx = (-sinY * moveF + cosY * moveR) * speed * dt;
         const dz = (-cosY * moveF - sinY * moveR) * speed * dt;
         this.rig.position.x = Math.max(-2.95, Math.min(3.15, this.rig.position.x + dx));
         this.rig.position.z = Math.max(0.62, Math.min(1.52, this.rig.position.z + dz));
+      } else if (this.autoWalk && !this.softLockActive) {
+        // Hybrid Gaze Auto-Walk (like LabirinMimir!)
+        const speed = 1.25;
+        const sinY = Math.sin(this.yaw);
+        const cosY = Math.cos(this.yaw);
+        this.rig.position.x = Math.max(-2.95, Math.min(3.15, this.rig.position.x - sinY * speed * dt));
+        this.rig.position.z = Math.max(0.62, Math.min(1.52, this.rig.position.z - cosY * speed * dt));
+      } else if (this.walkTargetPos && !this.softLockActive) {
+        // Floor Click / Gaze Target Glide Walk
+        const dx = this.walkTargetPos.x - this.rig.position.x;
+        const dz = this.walkTargetPos.z - this.rig.position.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 0.06) {
+          this.walkTargetPos = null;
+        } else {
+          const step = Math.min(dist, 1.95 * dt);
+          this.rig.position.x = Math.max(-2.95, Math.min(3.15, this.rig.position.x + (dx / dist) * step));
+          this.rig.position.z = Math.max(0.62, Math.min(1.52, this.rig.position.z + (dz / dist) * step));
+        }
       }
+    }
+
+    // Keep underfoot Auto-Walk ring centered on player's feet
+    if (this.world.walkToggleRingMesh) {
+      this.world.walkToggleRingMesh.position.set(this.rig.position.x, 0.018, this.rig.position.z);
     }
 
     // 3. Apply Desktop/Mobile Camera Look & Cup-Focus Soft Lock
@@ -1745,6 +1866,18 @@ export class SingleReticleController {
     // 6. Raycast & Context Reticle HUD
     const hover = this._raycastInteractive();
     this.activeHover = hover;
+    if (this.world.floorWalkCursorMesh) {
+      if (hover?.data?.kind === 'walk_floor' && hover.hit?.point && !this.uiModalOpen) {
+        this.world.floorWalkCursorMesh.visible = true;
+        this.world.floorWalkCursorMesh.position.set(
+          Math.max(-2.95, Math.min(3.15, hover.hit.point.x)),
+          0.015,
+          Math.max(0.62, Math.min(1.52, hover.hit.point.z))
+        );
+      } else {
+        this.world.floorWalkCursorMesh.visible = false;
+      }
+    }
     const ctxPrompt = this._resolveContextPrompt(hover);
 
     // Check OnHold threshold (> 0.25s), avoiding accidental hold while drag-looking
@@ -1792,8 +1925,9 @@ export class SingleReticleController {
     );
     const skipJustPlaced = inJustPlacedWindow || inJustPickedSocketWindow || activelyBrewingIntoHover;
     const skipCompleted = !!(this.dwellCompletedKey && hoverKey === this.dwellCompletedKey);
+    const skipFloorDwell = hover?.data?.kind === 'walk_floor';
 
-    if (this.gazeDwellEnabled && hover && !this.pointerDown && !this.uiModalOpen && !skipJustPlaced && !skipCompleted) {
+    if (this.gazeDwellEnabled && hover && !this.pointerDown && !this.uiModalOpen && !skipJustPlaced && !skipCompleted && !skipFloorDwell) {
       if (this.autoHoldLocked && hoverKey === this.autoHoldTargetKey) {
         dwellPct = 1;
       } else {

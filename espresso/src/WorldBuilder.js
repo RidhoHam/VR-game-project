@@ -152,7 +152,7 @@ export class WorldBuilder {
   }
 
   _buildLightsAndSunbeams() {
-    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x5c3e2b, 0.65);
+    const hemi = new THREE.HemisphereLight(0xfff1dc, 0x5c3e2b, 0.72);
     this.scene.add(hemi);
 
     // Golden morning sunlight streaming through left industrial windows
@@ -160,27 +160,27 @@ export class WorldBuilder {
     sun.position.set(-9.5, 6.5, -1.8);
     sun.target.position.set(0.4, 0.9, 0.1);
     sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.mapSize.set(1024, 1024);
     sun.shadow.camera.near = 2;
     sun.shadow.camera.far = 22;
     sun.shadow.camera.left = -5.5;
     sun.shadow.camera.right = 5.5;
     sun.shadow.camera.top = 4.5;
     sun.shadow.camera.bottom = -4.5;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.bias = -0.0006;
     this.scene.add(sun);
     this.scene.add(sun.target);
+    this.sunLight = sun;
 
-    // Warm Edison point lights along overhead bar rack
-    const edisonXs = [-2.2, -0.7, 0.8, 2.3];
-    for (const x of edisonXs) {
-      const pl = new THREE.PointLight(0xffbe6b, 1.45, 5.2, 1.7);
+    // Merged dual warm Edison point lights along overhead bar rack (saves 2x PBR light loops)
+    for (const x of [-1.45, 1.45]) {
+      const pl = new THREE.PointLight(0xffbe6b, 1.55, 6.8, 1.55);
       pl.position.set(x, 2.18, 0.15);
       this.scene.add(pl);
     }
 
     // Back-bar shelf warm LED wash
-    const backLed = new THREE.PointLight(0xffc982, 1.1, 6.5, 1.5);
+    const backLed = new THREE.PointLight(0xffc982, 1.05, 6.5, 1.5);
     backLed.position.set(0, 1.95, 1.55);
     this.scene.add(backLed);
 
@@ -669,9 +669,10 @@ export class WorldBuilder {
     shelf.position.set(0, -0.02, -0.02);
     fridgeGrp.add(shelf);
 
-    const fridgeLight = new THREE.PointLight(0xcbeeff, 0.9, 1.5);
+    const fridgeLight = new THREE.PointLight(0xcbeeff, 0.0, 1.5);
     fridgeLight.position.set(0, 0.28, 0.06);
     fridgeGrp.add(fridgeLight);
+    this.fridgeLight = fridgeLight;
 
     const doorGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0xdff2ff,
@@ -1252,7 +1253,7 @@ export class WorldBuilder {
     // Trailing pothos & monstera plants + amber apothecary glass bottles on top shelf (y = 2.20)
     const terraMat = new THREE.MeshStandardMaterial({ color: 0xb86646, roughness: 0.78 });
     const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b6e39, roughness: 0.52, side: THREE.DoubleSide });
-    const amberGlass = new THREE.MeshPhysicalMaterial({ color: 0xb45e16, roughness: 0.15, transmission: 0.55, transparent: true, opacity: 0.88 });
+    const amberGlass = new THREE.MeshStandardMaterial({ color: 0xb45e16, roughness: 0.16, metalness: 0.08, transparent: true, opacity: 0.86 });
     for (const ax of [-1.72, -1.56, 1.56, 1.72]) {
       const ab = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.034, 0.19, 16), amberGlass);
       ab.position.set(ax, 2.295, 2.02);
@@ -1500,7 +1501,7 @@ export class WorldBuilder {
       bottle.position.y = 0.095;
       const liquid = new THREE.Mesh(
         new THREE.CylinderGeometry(0.031, 0.033, 0.145, 18),
-        new THREE.MeshPhysicalMaterial({ color: ps.color, roughness: 0.12, transmission: 0.4, transparent: true, opacity: 0.9 })
+        new THREE.MeshStandardMaterial({ color: ps.color, roughness: 0.16, transparent: true, opacity: 0.9 })
       );
       liquid.position.y = 0.075;
       const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.035, 14), glassMat);
@@ -1534,7 +1535,6 @@ export class WorldBuilder {
         new THREE.MeshStandardMaterial({ map: this.tex.getLabelTexture(cd.title, cd.sub, cd.accent, cd.bg), roughness: 0.65 })
       );
       body.position.y = 0.072;
-      body.castShadow = true;
       const gable = new THREE.Mesh(
         new THREE.ConeGeometry(0.048, 0.032, 4),
         new THREE.MeshStandardMaterial({ color: cd.bg, roughness: 0.65 })
@@ -1554,7 +1554,6 @@ export class WorldBuilder {
       for (let i = 0; i < st.count; i++) {
         const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.041, 0.031, 0.092, 20), st.mat);
         cup.position.set(st.x, 0.968 + i * 0.015, st.z);
-        cup.castShadow = true;
         this.scene.add(cup);
       }
     }
@@ -1614,7 +1613,7 @@ export class WorldBuilder {
     v60Carafe.position.set(-2.86, 0.998, 0.16);
     const v60Brew = new THREE.Mesh(
       new THREE.CylinderGeometry(0.045, 0.050, 0.055, 18),
-      new THREE.MeshPhysicalMaterial({ color: 0x6a280a, roughness: 0.1, transmission: 0.45, transparent: true, opacity: 0.92 })
+      new THREE.MeshStandardMaterial({ color: 0x6a280a, roughness: 0.14, transparent: true, opacity: 0.92 })
     );
     v60Brew.position.set(-2.86, 0.97, 0.16);
     const v60Cone = new THREE.Mesh(new THREE.ConeGeometry(0.054, 0.085, 20, 1, true), glassMat);
@@ -1705,7 +1704,6 @@ export class WorldBuilder {
 
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.105, 18, 16), skinMat);
       head.position.y = seated ? 1.15 : 1.54;
-      head.castShadow = true;
 
       const hair = new THREE.Mesh(new THREE.SphereGeometry(0.112, 16, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat);
       hair.position.y = seated ? 1.165 : 1.555;
@@ -1716,7 +1714,6 @@ export class WorldBuilder {
       if (!seated) {
         const legs = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.12, 0.90, 14), pantsMat);
         legs.position.y = 0.45;
-        legs.castShadow = true;
         p.add(legs);
       } else {
         const lap = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.12, 0.34, 2, 0.04), pantsMat);
@@ -1791,6 +1788,36 @@ export class WorldBuilder {
       this.registerInteractive(tab, { kind: 'teleport', hotspotIndex: i, label: `TAP: MOVE TO ${hs.label.toUpperCase()}` });
       this.hotspotMarkers.push({ ring, tab, index: i });
     }
+
+    // Walkable Bar Corridor Floor Plane + Floor Walk Ring Cursor + Underfoot Auto-Walk Toggle (like LabirinMimir!)
+    const walkCorridor = new THREE.Mesh(
+      new THREE.PlaneGeometry(6.3, 1.15),
+      new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.0, depthWrite: false })
+    );
+    walkCorridor.rotation.x = -Math.PI / 2;
+    walkCorridor.position.set(0.1, 0.005, 1.05);
+    this.scene.add(walkCorridor);
+    this.registerInteractive(walkCorridor, { kind: 'walk_floor', label: 'TAP / TATAP: JALAN KE TITIK LANTAI' });
+
+    const floorRingGeo = new THREE.RingGeometry(0.08, 0.125, 28);
+    floorRingGeo.rotateX(-Math.PI / 2);
+    this.floorWalkCursorMesh = new THREE.Mesh(
+      floorRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0x33f3ff, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false })
+    );
+    this.floorWalkCursorMesh.position.set(0, 0.015, 1.02);
+    this.floorWalkCursorMesh.visible = false;
+    this.scene.add(this.floorWalkCursorMesh);
+
+    const feetRingGeo = new THREE.RingGeometry(0.32, 0.44, 36);
+    feetRingGeo.rotateX(-Math.PI / 2);
+    this.walkToggleRingMesh = new THREE.Mesh(
+      feetRingGeo,
+      new THREE.MeshBasicMaterial({ color: 0x33f3ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false })
+    );
+    this.walkToggleRingMesh.position.set(-2.05, 0.018, 1.02);
+    this.scene.add(this.walkToggleRingMesh);
+    this.registerInteractive(this.walkToggleRingMesh, { kind: 'walk_toggle', label: 'TATAP BAWAH: JALAN OTOMATIS ON/OFF' });
   }
 
   update(time, activeHotspotIndex) {
@@ -1807,6 +1834,9 @@ export class WorldBuilder {
       fr.angle += (targetA - fr.angle) * 0.14;
       fr.leftPivot.rotation.y = -fr.angle;
       fr.rightPivot.rotation.y = fr.angle;
+      if (this.fridgeLight) {
+        this.fridgeLight.intensity = fr.open || fr.angle > 0.05 ? 0.9 : 0.0;
+      }
     }
 
     const kb = this.animatedParts.knockBox;
