@@ -1,0 +1,16 @@
+# Ignore unrelated workspace projects — this repo tracks only the Game Selector Hub, LabirinMimir, and espresso (Barista Simulator)
+Gym_project/
+konbini_project/
+PB12MAT_extracted/
+projek lempar/
+Sollev/
+PB12MAT+a-frame-controller.zip
+
+# Dependencies & large media captures (>100MB GitHub limit)
+**/node_modules/
+**/*.webm
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>2026 Barista Simulator • First-Person 3D & WebXR</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111110'/%3E%3Cpath d='M16 24h26v14a13 13 0 0 1-26 0V24z' fill='%23e7b96b'/%3E%3Cpath d='M42 26h5a6 6 0 0 1 0 12h-5' fill='none' stroke='%23e7b96b' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M23 14c0-3 3-4 3-7M31 14c0-3 3-4 3-7' stroke='%23eeeeec' stroke-width='3' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      color-scheme: dark;
+      /* Radix Sand Dark Neutral Scale + Tactile Design Surface Tokens */
+      --ink-0: #080807;
+      --ink-1: #111110;
+      --ink-2: #191918;
+      --ink-3: #222221;
+      --ink-4: #2a2a28;
+      --ink-5: #31312e;
+      --ink-6: #3b3a37;
+      --ink-7: #494844;
+      --ink-8: #62605b;
+      --ink-9: #787670;
+      --ink-10: #918f88;
+      --ink-11: #b5b3ad;
+      --ink-12: #eeeeec;
+      --accent: #e7b96b;
+      --reticle-color: #eeeeec;
+      --toast-bg: #191918;
+      --toast-edge: #494844;
+      --toast-fg: #eeeeec;
+      --shadow-card: 0 0 0 0.5px var(--ink-6), 0 1px 2px 0 rgb(0 0 0 / .5), 0 3px 4px -2px rgb(0 0 0 / .4);
+      --shadow-control: 0 0 0 0.5px var(--ink-7), 0 1px 2px 0 rgb(0 0 0 / .5);
+      --shadow-primary: 0 0 0 0.5px var(--ink-12), 0 1px 2px 0 rgb(0 0 0 / .5);
+      --shadow-modal: 0 0 0 0.5px var(--ink-7), 0 1px 2px 0 rgb(0 0 0 / .5), 0 6px 8px -4px rgb(0 0 0 / .45);
+      --ease-out: cubic-bezier(.23, 1, .32, 1);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden; background: var(--ink-0);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+      font-size: 13px; line-height: 20px; font-weight: 500; color: var(--ink-12);
+      overscroll-behavior: none; -webkit-font-smoothing: antialiased;
+    }
+    #app { position: fixed; inset: 0; }
+    #app canvas { display: block; touch-action: none; cursor: none; }
+
+    /* Center Reticle + Single Compact Non-Blocking Context Pill */
+    #reticle {
+      position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+      pointer-events: none; display: flex; flex-direction: column; align-items: center; z-index: 5;
+      will-change: left, top;
+    }
+    #reticle.hidden { display: none; }
+    #reticle svg { width: 30px; height: 30px; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .75)); }
+    #reticle-dot { fill: var(--reticle-color); transition: fill 150ms var(--ease-out); }
+    #reticle-track { fill: none; stroke: rgb(255 255 255 / .24); stroke-width: 2.2; }
+    #reticle-arc {
+      fill: none; stroke: var(--reticle-color); stroke-width: 2.6; stroke-linecap: round;
+      stroke-dasharray: 100; stroke-dashoffset: 100;
+      transform: rotate(-90deg); transform-origin: 21px 21px;
+      transition: stroke 150ms var(--ease-out);
+    }
+    #reticle-pill {
+      margin-top: 6px; padding: 4px 9px; border-radius: 7px; max-width: min(260px, calc(100vw - 24px));
+      background: rgb(25 25 24 / .92); box-shadow: var(--shadow-card);
+      display: flex; flex-direction: column; gap: 2px;
+      font-variant-numeric: tabular-nums;
+    }
+    #reticle-pill.empty { display: none; }
+    .reticle-action-row { display: flex; align-items: center; gap: 6px; }
+    #reticle-pip {
+      width: 6px; height: 6px; border-radius: 999px; flex: 0 0 auto;
+      background: var(--reticle-color);
+    }
+    #reticle-label {
+      color: var(--ink-12); font-size: 11.5px; line-height: 15px; font-weight: 500;
+      letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #reticle-meta {
+      color: var(--ink-11); font-size: 11px; line-height: 14px; font-weight: 400;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #reticle-meta:empty { display: none; }
+    #reticle-bar {
+      margin-top: 2px; height: 2px; width: 100%; border-radius: 999px;
+      background: var(--ink-4); overflow: hidden;
+    }
+    #reticle-bar.hidden { display: none; }
+    #reticle-bar-fill {
+      height: 100%; width: 0%; background: var(--reticle-color);
+      transition: width 100ms linear;
+    }
+
+    /* Compact Top-Left Order Ticket (Collapsible Tactile Card) */
+    #ticket-panel {
+      position: fixed; top: 12px; left: 12px; z-index: 7; width: 212px;
+      background: var(--ink-2); border-radius: 8px; box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+    #ticket-header {
+      display: flex; justify-content: space-between; align-items: center; gap: 6px;
+      padding: 6px 8px 6px 10px; background: var(--ink-2);
+      border-bottom: 0.5px solid var(--ink-5);
+    }
+    .ticket-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    #ticket-header-title {
+      font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--ink-12);
+      letter-spacing: -0.01em; white-space: nowrap;
+    }
+    #ticket-badge {
+      padding: 1px 6px; border-radius: 999px; background: var(--ink-3);
+      box-shadow: 0 0 0 0.5px var(--ink-6); color: var(--accent);
+      font-size: 10.5px; line-height: 15px; font-family: ui-monospace, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    #ticket-toggle {
+      width: 22px; height: 22px; padding: 0; border: none; border-radius: 5px;
+      background: var(--ink-3); color: var(--ink-11); box-shadow: var(--shadow-control);
+      font-size: 12px; line-height: 1; cursor: pointer; flex: 0 0 auto;
+      transition: transform 150ms var(--ease-out), background-color 150ms var(--ease-out);
+    }
+    #ticket-toggle:hover { background: var(--ink-4); color: var(--ink-12); }
+    #ticket-toggle:active { transform: scale(.92); }
+    #ticket-paper { padding: 8px 10px; pointer-events: none; }
+    #ticket-panel.collapsed #ticket-paper { display: none; }
+    #ticket-panel.collapsed #ticket-header { border-bottom-color: transparent; }
+    #guide-title {
+      font-size: 12.5px; line-height: 17px; font-weight: 500; color: var(--ink-12);
+      letter-spacing: -0.01em; margin-bottom: 6px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #ticket-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+    #ticket-steps li {
+      font-size: 11.5px; line-height: 15px; font-weight: 400; color: var(--ink-11);
+      display: flex; align-items: flex-start; gap: 5px;
+    }
+    #ticket-steps li.done { color: var(--ink-9); text-decoration: line-through; }
+    #ticket-steps li.active { color: var(--ink-12); font-weight: 500; }
+    #guide-next {
+      margin-top: 7px; padding-top: 6px; border-top: 0.5px solid var(--ink-5);
+      font-size: 11px; line-height: 14px; color: var(--accent);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Compact Top-Right Shift & Utility Card */
+    #shift-panel {
+      position: fixed; top: 12px; right: 12px; z-index: 8; min-width: 204px;
+      background: var(--ink-2); border-radius: 8px; padding: 8px 10px;
+      box-shadow: var(--shadow-card); font-variant-numeric: tabular-nums;
+    }
+    .shift-top {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      font-size: 12px; line-height: 16px; color: var(--ink-12);
+    }
+    #shift-star { color: var(--accent); font-family: ui-monospace, monospace; font-size: 11px; }
+    .shift-sub {
+      margin-top: 3px; display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 11px; line-height: 15px; color: var(--ink-11); font-family: ui-monospace, monospace;
+    }
+    .shift-bar-track {
+      margin-top: 6px; height: 3px; border-radius: 999px; background: var(--ink-3); overflow: hidden;
+    }
+    #shift-bar-fill {
+      height: 100%; width: 0%; background: var(--accent);
+      transition: width 220ms var(--ease-out);
+    }
+    #utility-bar {
+      margin-top: 8px; padding-top: 8px; border-top: 0.5px solid var(--ink-5);
+      display: flex; gap: 6px; align-items: center;
+    }
+    #utility-bar button, #vr-btn-host {
+      position: static !important; margin: 0 !important; height: 26px !important; padding: 0 9px !important;
+      border-radius: 6px !important; border: none !important;
+      background: var(--ink-4) !important; box-shadow: var(--shadow-control) !important;
+      color: var(--ink-12) !important; font: 500 11.5px/26px Inter, ui-sans-serif, sans-serif !important;
+      letter-spacing: -0.01em !important; cursor: pointer;
+      width: auto !important; bottom: auto !important; left: auto !important; opacity: 1 !important;
+      transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+    #utility-bar button:hover, #vr-btn-host:hover { background: var(--ink-5) !important; }
+    #utility-bar button:active { transform: scale(.96); }
+
+    /* Bottom-Center Tinted Toast Pill (Never Covers Center Viewport) */
+    #toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translate(-50%, 8px);
+      opacity: 0; pointer-events: none; z-index: 12; max-width: min(420px, calc(100vw - 24px));
+      padding: 7px 13px; border-radius: 999px;
+      background: var(--toast-bg); box-shadow: 0 0 0 0.5px var(--toast-edge), 0 4px 8px -4px rgb(0 0 0 / .5);
+      display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden;
+      transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+    }
+    #toast.show { opacity: 1; transform: translate(-50%, 0); }
+    #toast strong { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--toast-fg); }
+    #toast span {
+      font-size: 11.5px; line-height: 16px; color: var(--ink-11);
+      overflow: hidden; text-overflow: ellipsis;
+    }
+
+    /* Bottom Keycap Prompt & Station Strip (Hidden by default; toggle inside Settings or press H) */
+    #bottom-hud {
+      position: fixed; bottom: 54px; left: 50%; transform: translateX(-50%);
+      z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 6px;
+      pointer-events: none;
+    }
+    #bottom-hud.hidden { display: none; }
+    .settings-section-title {
+      margin: 14px 0 6px; font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--ink-10);
+    }
+    .settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+    .setting-btn {
+      height: 36px; padding: 0 11px; border-radius: 6px; border: none; cursor: pointer; text-align: left;
+      background: var(--ink-4); box-shadow: var(--shadow-control);
+      font-size: 12.5px; line-height: 16px; font-weight: 500; color: var(--ink-12);
+      display: flex; justify-content: space-between; align-items: center;
+      transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+    .setting-btn:hover { background: var(--ink-5); }
+    .setting-btn:active { transform: scale(.97); }
+    .setting-btn.active { background: #14262e; box-shadow: 0 0 0 0.5px #2d596b, 0 1px 2px rgb(0 0 0 / .5); }
+    .setting-btn small { font-size: 11px; font-family: ui-monospace, monospace; color: var(--ink-11); }
+    .setting-btn.active small { color: #72d4ff; }
+    .station-jump-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+    .station-jump-row button {
+      height: 32px; padding: 0 8px; border-radius: 6px; border: none; cursor: pointer;
+      background: var(--ink-4); box-shadow: var(--shadow-control);
+      font-size: 12px; font-weight: 500; color: var(--ink-12);
+      transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+    .station-jump-row button:hover { background: var(--ink-5); }
+    .station-jump-row button:active { transform: scale(.97); }
+    .keycap-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+    .keycap-pill {
+      padding: 4px 9px; border-radius: 6px;
+      background: var(--ink-2); box-shadow: var(--shadow-card);
+      font-size: 11.5px; line-height: 16px; color: var(--ink-11);
+    }
+    .keycap-pill b { color: var(--ink-12); font-family: ui-monospace, monospace; margin-right: 4px; font-weight: 500; }
+    #telemetry-pill {
+      padding: 4px 10px; border-radius: 6px;
+      background: var(--ink-2); box-shadow: var(--shadow-card);
+      font-size: 11.5px; line-height: 16px; font-family: ui-monospace, monospace; color: var(--ink-11);
+    }
+    #slot-strip {
+      display: flex; gap: 5px; padding: 5px; border-radius: 8px;
+      background: var(--ink-2); box-shadow: var(--shadow-card); pointer-events: auto;
+    }
+    .slot-box {
+      min-width: 64px; height: 38px; padding: 3px 8px; border-radius: 6px; border: none;
+      background: var(--ink-3); cursor: pointer;
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      font-size: 10.5px; line-height: 14px; font-family: ui-monospace, monospace; color: var(--ink-11);
+    }
+    .slot-box.active { background: var(--ink-4); box-shadow: var(--shadow-control); color: var(--ink-12); }
+    .slot-box.hand { min-width: 112px; cursor: default; color: var(--ink-12); }
+
+    /* Tactile Modals (440px-500px, ink-2 + 0.5px ink-7 outline, crisp shadow) */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 15; display: grid; place-items: center;
+      background: rgb(8 8 7 / .78); backdrop-filter: blur(2px); padding: 16px;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card {
+      width: min(440px, 100%); padding: 20px; border-radius: 10px;
+      background: var(--ink-2); box-shadow: var(--shadow-modal);
+    }
+    #settings-screen .modal-card { width: min(500px, 100%); }
+    .modal-card h1, .modal-card h2 {
+      margin: 0 0 6px; font-size: 16px; line-height: 24px; font-weight: 500;
+      letter-spacing: -0.015em; color: var(--ink-12);
+    }
+    .modal-card p { margin: 0 0 14px; font-size: 13px; line-height: 20px; color: var(--ink-11); }
+    .key-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 16px; }
+    .key-pill {
+      padding: 7px 9px; border-radius: 6px; background: var(--ink-3);
+      font-size: 11.5px; line-height: 16px; color: var(--ink-11);
+    }
+    .key-pill b { color: var(--ink-12); font-weight: 500; }
+    .modal-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+    .btn-primary, .btn-secondary {
+      height: 36px; padding: 0 14px; border-radius: 6px; border: none;
+      font-size: 13px; line-height: 36px; font-weight: 500; letter-spacing: -0.01em;
+      cursor: pointer; white-space: nowrap;
+      transition: background-color 150ms var(--ease-out), transform 150ms var(--ease-out);
+    }
+    .btn-primary { background: var(--ink-12); color: var(--ink-1); box-shadow: var(--shadow-primary); }
+    .btn-primary:hover { background: #dcdbda; }
+    .btn-secondary { background: var(--ink-4); color: var(--ink-12); box-shadow: var(--shadow-control); }
+    .btn-secondary:hover { background: var(--ink-5); }
+    .btn-primary:active, .btn-secondary:active { transform: scale(.97); }
+    button:focus-visible { outline: 2px solid var(--ink-10); outline-offset: 2px; }
+
+    @media (max-width: 768px), (pointer: coarse) {
+      #ticket-panel { top: 10px; left: 10px; width: calc(50% - 14px); }
+      #shift-panel { top: 10px; right: 10px; width: calc(50% - 14px); min-width: 0; }
+      #utility-bar { flex-wrap: wrap; }
+      #utility-bar button, #vr-btn-host {
+        height: 28px !important; padding: 0 7px !important;
+        font-size: 11px !important; line-height: 28px !important;
+        max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      }
+      .shift-sub { font-size: 10px; gap: 4px; flex-wrap: wrap; }
+      .btn-primary, .btn-secondary, .setting-btn { height: 44px; line-height: 44px; font-size: 15px; }
+      .modal-actions { flex-direction: column-reverse; }
+      .modal-actions button { width: 100%; }
+      .key-grid, .settings-grid { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { transition-duration: 0.01ms !important; }
+    }
+
+    #boot {
+      position: fixed; inset: 0; display: grid; place-items: center; background: var(--ink-0);
+      font: 500 13px/20px ui-monospace, monospace; color: var(--ink-11); text-align: center; z-index: 30;
+    }
+    #boot.ok { display: none; }
+    #boot-card { max-width: 32rem; padding: 20px; }
+    #boot-detail { margin: 8px 0 0; white-space: pre-wrap; text-align: left; color: var(--ink-10); }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="reticle" class="hidden">
+    <svg viewBox="0 0 42 42">
+      <circle id="reticle-track" cx="21" cy="21" r="15.9" />
+      <circle id="reticle-arc" cx="21" cy="21" r="15.9" />
+      <circle id="reticle-dot" cx="21" cy="21" r="2.4" />
+    </svg>
+    <div id="reticle-pill" class="empty">
+      <div class="reticle-action-row">
+        <span id="reticle-pip"></span>
+        <div id="reticle-label"></div>
+      </div>
+      <div id="reticle-meta"></div>
+      <div id="reticle-bar" class="hidden"><div id="reticle-bar-fill"></div></div>
+    </div>
+  </div>
+
+  <!-- Top-Left Active Order Ticket (Collapsible Tactile Card) -->
+  <div id="ticket-panel">
+    <div id="ticket-header">
+      <div class="ticket-head-left">
+        <span id="ticket-header-title">Active ticket</span>
+        <span id="ticket-badge">0/5</span>
+      </div>
+      <button id="ticket-toggle" type="button" title="Collapse ticket">−</button>
+    </div>
+    <div id="ticket-paper">
+      <div id="guide-title">-86°C Dirty Espresso</div>
+      <ul id="ticket-steps"></ul>
+      <div id="guide-next">Next: Follow arrow</div>
+    </div>
+  </div>
+
+  <!-- Top-Right Barista Shift & Utility Card -->
+  <div id="shift-panel">
+    <div class="shift-top">
+      <span id="shift-clock">Roastery · 08:30</span>
+      <span id="shift-star">★ +0</span>
+    </div>
+    <div class="shift-sub">
+      <span id="shift-progress-text">0 / 5 served</span>
+      <span id="shift-hygiene-text">Hygiene +0</span>
+    </div>
+    <div class="shift-bar-track"><div id="shift-bar-fill"></div></div>
+    <div id="utility-bar">
+      <button id="btn-settings" type="button">Settings</button>
+      <button id="btn-mode" type="button">Showcase</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <!-- Bottom Keycaps & Station/Hand Strip (Hidden by default; toggle in Settings or H) -->
+  <div id="bottom-hud" class="hidden">
+    <div class="keycap-row">
+      <div class="keycap-pill"><b id="key-action-badge">Click / Space</b><span id="key-action-text">Aim at bar tool</span></div>
+      <div class="keycap-pill"><b>R</b>Return tool</div>
+      <div class="keycap-pill"><b>WASD</b>Move</div>
+    </div>
+    <div id="telemetry-pill">93.5°C · 9.0 bar ready</div>
+    <div id="slot-strip">
+      <div class="slot-box hand" id="slot-hand">Hand<br/>Empty</div>
+      <div class="slot-box active" data-hs="0">1 Grinder</div>
+      <div class="slot-box" data-hs="1">2 Espresso</div>
+      <div class="slot-box" data-hs="2">3 Cold-bar</div>
+      <div class="slot-box" data-hs="3">4 Serving</div>
+    </div>
+  </div>
+
+  <!-- Settings & Controls Modal -->
+  <div id="settings-screen" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Settings &amp; controls</h2>
+      <p>Adjust gaze-dwell aim assist, audio feedback, or teleport directly between stations.</p>
+      <div class="settings-section-title">Gameplay</div>
+      <div class="settings-grid">
+        <button id="btn-dwell" class="setting-btn active" type="button"><span>Auto point dwell</span><small id="lbl-dwell">ON</small></button>
+        <button id="btn-mute" class="setting-btn" type="button"><span>ASMR audio</span><small id="lbl-mute">ON</small></button>
+        <button id="btn-bottom-hud" class="setting-btn" type="button"><span>Bottom strip</span><small id="lbl-bottom-hud">HIDDEN</small></button>
+        <button id="btn-guide-arrow" class="setting-btn active" type="button"><span>3D arrow</span><small id="lbl-guide-arrow">ON</small></button>
+      </div>
+      <div class="settings-section-title">Station jump</div>
+      <div class="station-jump-row">
+        <button type="button" data-jump-hs="0">1 Grinder</button>
+        <button type="button" data-jump-hs="1">2 Espresso</button>
+        <button type="button" data-jump-hs="2">3 Cold-bar</button>
+        <button type="button" data-jump-hs="3">4 Serving</button>
+      </div>
+      <div class="settings-section-title">Controls</div>
+      <div class="key-grid">
+        <div class="key-pill"><b>Look</b> Mouse, arrows, or VR head</div>
+        <div class="key-pill"><b>Move</b> WASD, L-stick, or keys 1–4</div>
+        <div class="key-pill"><b>Auto point</b> Hover 0.45s to tap or hold</div>
+        <div class="key-pill"><b>Manual</b> Left click, Space, or VR trigger</div>
+        <div class="key-pill"><b>VR</b> R-stick snap · Grip drop</div>
+        <div class="key-pill"><b>Shortcuts</b> R return tool · C ink · H HUD</div>
+      </div>
+      <div class="modal-actions">
+        <button id="settings-restart" class="btn-secondary" type="button">Clear tray</button>
+        <button id="settings-close" class="btn-primary" type="button">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start Screen -->
+  <div id="start-screen" class="modal-backdrop">
+    <div class="modal-card">
+      <h1>2026 Barista Simulator</h1>
+      <p>
+        Grind single-origin beans, pull 9-bar shots, steam microfoam, and serve five 2026 creations across desktop, mobile, or WebXR VR.
+      </p>
+      <div class="key-grid">
+        <div class="key-pill"><b>Look</b> Mouse, arrows, or VR head</div>
+        <div class="key-pill"><b>Move</b> WASD or keys 1–4</div>
+        <div class="key-pill"><b>Interact</b> Aim dwell, click, or Space</div>
+        <div class="key-pill"><b>Tools</b> R return · C ink · H HUD</div>
+      </div>
+      <div class="modal-actions">
+        <button id="back-to-hub" class="btn-secondary" type="button" onclick="window.location.href = location.pathname.includes('/dist') ? '../../' : '../'">← Game Selector</button>
+        <button id="start-sandbox" class="btn-secondary" type="button">Free-play sandbox</button>
+        <button id="start-showcase" class="btn-primary" type="button">Start 5-drink showcase</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Finish Summary Screen -->
+  <div id="finish-screen" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>2026 Showcase complete</h2>
+      <p id="finish-summary-text">
+        All five creations are plated on the Oak Serving Tray. Orbit your tray or keep crafting in sandbox.
+      </p>
+      <div class="modal-actions">
+        <button id="finish-restart" class="btn-secondary" type="button">New shift</button>
+        <button id="finish-sandbox" class="btn-secondary" type="button">Continue in sandbox</button>
+        <button id="finish-orbit" class="btn-primary" type="button">Bell orbit</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="boot">
+    <div id="boot-card">
+      <div id="boot-title">Roasting &amp; baking 2026 Specialty Coffee Shop…</div>
+      <pre id="boot-detail"></pre>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const boot = document.getElementById('boot');
+      const title = document.getElementById('boot-title');
+      const detail = document.getElementById('boot-detail');
+      window.__bootDone = function () { boot.classList.add('ok'); };
+      window.__bootFail = function (msg, extra) {
+        boot.classList.remove('ok');
+        title.textContent = msg;
+        detail.textContent = extra || '';
+      };
+      window.addEventListener('error', (e) => window.__bootFail('Load Error', e.message));
+      window.addEventListener('unhandledrejection', (e) => window.__bootFail('Runtime Error', String(e.reason)));
+    })();
+  </script>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
