@@ -548,7 +548,8 @@ export class SingleReticleController {
     if (!this.pointerDown) return;
     const heldMs = performance.now() - this.downTime;
     this.pointerDown = false;
-    if (!this.isHolding && heldMs < 250 && this.dragDist < 14) {
+    // Allow deliberate taps up to 900ms on tap-only targets (glass grab, trash bin, drawer) whenever no hold action or drag occurred
+    if (!this.isHolding && heldMs < 900 && this.dragDist < 14) {
       this.triggerOnTap();
     }
     this._stopHoldActions();
@@ -878,6 +879,22 @@ export class SingleReticleController {
         return { label: 'HOLD: WASH / EMPTY VESSEL ON RINSER', color: '#73f0ff', holdKind: 'rinser' };
       }
 
+      // Holding any vessel, pitcher, portafilter, or garnish/tool aimed at Trash Bin
+      if (data.kind === 'trash_bin') {
+        if (this.held.kind === 'vessel') {
+          return { label: 'TAP: BUANG ISI GELAS KE TONG SAMPAH (RESET BERSIH)', color: '#ff8a73', holdKind: null, tapOnly: true };
+        }
+        if (this.held.kind === 'pitcher') {
+          return { label: 'TAP: BUANG ISI SUSU PITCHER KE TONG SAMPAH', color: '#ff8a73', holdKind: null, tapOnly: true };
+        }
+        if (this.held.kind === 'portafilter') {
+          return { label: 'TAP: BUANG BUBUK / AMPAS KOPI KE TONG SAMPAH', color: '#ff8a73', holdKind: null, tapOnly: true };
+        }
+        if (this.held.isTool) {
+          return { label: 'TAP: BUANG GARNISH / KEMBALIKAN ALAT', color: '#ffd89b', holdKind: null, tapOnly: true };
+        }
+      }
+
       // Holding frother aimed at pitcher
       if (this.held.id === 'frother' && data.kind === 'pitcher') {
         return { label: 'HOLD: WHIP COLD FOAM IN PITCHER', color: '#73f0ff', holdKind: 'froth' };
@@ -931,6 +948,9 @@ export class SingleReticleController {
     }
 
     // Default direct target prompts
+    if (data.kind === 'trash_bin') {
+      return { label: 'TONG SAMPAH • PEGANG GELAS / ALAT UNTUK MEMBUANG', color: '#ff8a73', holdKind: null, tapOnly: true };
+    }
     if (data.kind === 'walk_floor') {
       return { label: 'KLIK / TAP LANTAI: JALAN KE TITIK INI', color: '#33f3ff', holdKind: null, tapOnly: true };
     }
@@ -1143,6 +1163,47 @@ export class SingleReticleController {
       this.world.animatedParts.cryoDrawer.open = !this.world.animatedParts.cryoDrawer.open;
       this.audio.playDrawer(this.world.animatedParts.cryoDrawer.open);
       return;
+    }
+    if (data.kind === 'trash_bin') {
+      this.world.animatedParts.trashBin?.triggerOpen?.(1.35);
+      if (!this.held) {
+        this.audio.playDrawer(true);
+        this.hud?.notify('Tong Sampah Pembuangan', 'Pegang gelas, pitcher, atau portafilter lalu Tap untuk membuang isinya', 'info', 2.4);
+        return;
+      }
+      if (this.held.kind === 'vessel') {
+        this.ingredients.resetVessel(this.held);
+        this.audio.playTrashDispose();
+        this.recipes.refreshDisplays(true);
+        this.hud?.notify('Isi Gelas Dibuang', `${this.held.label} sudah bersih dan siap diracik ulang`, 'warn', 2.6);
+        return;
+      }
+      if (this.held.kind === 'pitcher') {
+        this.held.fill = 0;
+        this.held.foamAmount = 0;
+        this.held.milkType = null;
+        this.held.tempC = 6;
+        this.audio.playTrashDispose();
+        this.recipes.refreshDisplays(true);
+        this.hud?.notify('Susu Dibuang', 'Pitcher dikosongkan ke tong sampah', 'warn', 2.2);
+        return;
+      }
+      if (this.held.kind === 'portafilter') {
+        this.held.doseGrams = 0;
+        this.held.tampProgress = 0;
+        this.held.spent = false;
+        if (this.held.puckMesh) this.held.puckMesh.visible = false;
+        this.audio.playTrashDispose();
+        this.recipes.refreshDisplays(true);
+        this.hud?.notify('Ampas Kopi Dibuang', 'Basket portafilter bersih kembali', 'warn', 2.2);
+        return;
+      }
+      if (this.held.isTool) {
+        this._returnHeldToolHome();
+        this.audio.playTrashDispose();
+        this.hud?.notify('Alat Dikembalikan', 'Garnish dibersihkan & alat dikembalikan ke rak', 'info', 2.0);
+        return;
+      }
     }
     if (data.kind === 'toggle_knockbox') {
       const kb = this.world.animatedParts.knockBox;
@@ -1925,7 +1986,7 @@ export class SingleReticleController {
     );
     const skipJustPlaced = inJustPlacedWindow || inJustPickedSocketWindow || activelyBrewingIntoHover;
     const skipCompleted = !!(this.dwellCompletedKey && hoverKey === this.dwellCompletedKey);
-    const skipFloorDwell = hover?.data?.kind === 'walk_floor';
+    const skipFloorDwell = hover?.data?.kind === 'walk_floor' || hover?.data?.kind === 'trash_bin';
 
     if (this.gazeDwellEnabled && hover && !this.pointerDown && !this.uiModalOpen && !skipJustPlaced && !skipCompleted && !skipFloorDwell) {
       if (this.autoHoldLocked && hoverKey === this.autoHoldTargetKey) {

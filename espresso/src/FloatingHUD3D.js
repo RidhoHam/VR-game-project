@@ -48,51 +48,66 @@ export class FloatingHUD3D {
     this.domToastEl = document.getElementById('toast');
     this.toastTimer = 0;
 
-    // 3. 3D Floating Guidance Arrow pointing to the next step target
+    // 3. 3D Floating Guidance Arrow + High-Contrast Step Number Medallion pointing to next step target
     this.guideGroup = new THREE.Group();
     const arrowMat = new THREE.MeshStandardMaterial({
-      color: 0xe7b96b,
-      emissive: 0xd99b38,
-      emissiveIntensity: 0.6,
-      roughness: 0.28,
+      color: 0xf4c254,
+      emissive: 0xe69f28,
+      emissiveIntensity: 0.72,
+      roughness: 0.24,
       metalness: 0.35,
     });
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.018, 0.036, 16), arrowMat);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.024, 0.048, 16), arrowMat);
     head.rotation.x = Math.PI;
-    head.position.y = 0.03;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.032, 12), arrowMat);
-    shaft.position.y = 0.062;
+    head.position.y = 0.036;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.042, 12), arrowMat);
+    shaft.position.y = 0.078;
     const halo = new THREE.Mesh(
-      new THREE.RingGeometry(0.025, 0.031, 24),
-      new THREE.MeshBasicMaterial({ color: 0xe7b96b, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+      new THREE.RingGeometry(0.028, 0.036, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf4c254, transparent: true, opacity: 0.72, side: THREE.DoubleSide })
     );
     halo.rotation.x = -Math.PI / 2;
     halo.position.y = -0.02;
 
+    // Large circular Step Number medallion directly above the golden arrow
+    this.stepCanvas = document.createElement('canvas');
+    this.stepCanvas.width = 256;
+    this.stepCanvas.height = 256;
+    this.stepTex = new THREE.CanvasTexture(this.stepCanvas);
+    this.stepTex.colorSpace = THREE.SRGBColorSpace;
+    this.stepBadge = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.15, 0.15),
+      new THREE.MeshBasicMaterial({ map: this.stepTex, transparent: true, depthTest: false, side: THREE.DoubleSide })
+    );
+    this.stepBadge.position.y = 0.185;
+    this.stepBadge.renderOrder = 945;
+
     this.guideCanvas = document.createElement('canvas');
-    this.guideCanvas.width = 440;
-    this.guideCanvas.height = 68;
+    this.guideCanvas.width = 480;
+    this.guideCanvas.height = 72;
     this.guideTex = new THREE.CanvasTexture(this.guideCanvas);
     this.guideTex.colorSpace = THREE.SRGBColorSpace;
     this.guideBadge = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.22, 0.034),
+      new THREE.PlaneGeometry(0.27, 0.042),
       new THREE.MeshBasicMaterial({ map: this.guideTex, transparent: true, depthTest: false, side: THREE.DoubleSide })
     );
-    this.guideBadge.position.y = 0.11;
+    this.guideBadge.position.y = 0.285;
     this.guideBadge.renderOrder = 940;
 
-    this.guideGroup.add(head, shaft, halo, this.guideBadge);
+    this.guideGroup.add(head, shaft, halo, this.stepBadge, this.guideBadge);
     this.guideGroup.visible = false;
     this.scene.add(this.guideGroup);
     this.guideTargetPos = new THREE.Vector3();
     this.guidanceEnabled = true;
     this.hoverActive = false;
     this.lastGuideText = '';
+    this.lastStepSig = '';
     this.guideTime = 0;
     this.guideShowTimer = 4.2;
     this.guideIdleTimer = 0;
     this.arrowMat = arrowMat;
     this.haloMat = halo.material;
+    this.stepBadgeMat = this.stepBadge.material;
     this.guideBadgeMat = this.guideBadge.material;
     this.arrowMat.transparent = true;
   }
@@ -106,37 +121,96 @@ export class FloatingHUD3D {
     this.guideIdleTimer = 0;
   }
 
-  setGuidance(worldPos, text) {
+  _drawStepMedallion(stepBadge, stepNum, totalSteps) {
+    const ctx = this.stepCanvas.getContext('2d');
+    ctx.clearRect(0, 0, 256, 256);
+
+    // Outer white rim for dark-background readability
+    ctx.beginPath();
+    ctx.arc(128, 114, 96, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+
+    // Dark ring contrast border
+    ctx.beginPath();
+    ctx.arc(128, 114, 88, 0, Math.PI * 2);
+    ctx.fillStyle = '#141412';
+    ctx.fill();
+
+    // Bright gold-amber core circle
+    ctx.beginPath();
+    ctx.arc(128, 114, 78, 0, Math.PI * 2);
+    ctx.fillStyle = stepBadge === 'POS' ? '#5ed6ff' : stepBadge === '★' ? '#71e39d' : '#f4bc4a';
+    ctx.fill();
+
+    // Main bold step number / badge
+    ctx.fillStyle = '#111110';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const badgeStr = String(stepBadge ?? '1');
+    const fontSize = badgeStr.length >= 3 ? 64 : badgeStr.length === 2 ? 84 : 112;
+    ctx.font = `800 ${fontSize}px Inter, system-ui, sans-serif`;
+    ctx.fillText(badgeStr, 128, 118);
+
+    // Compact bottom sub-pill ("STEP 1/3" or "KASIR")
+    const subLabel = badgeStr === 'POS'
+      ? 'KASIR'
+      : badgeStr === '★'
+        ? 'SELESAI'
+        : totalSteps > 0
+          ? `STEP ${stepNum}/${totalSteps}`
+          : `STEP ${badgeStr}`;
+    this._roundRect(ctx, 36, 198, 184, 46, 22);
+    ctx.fillStyle = '#141412';
+    ctx.fill();
+    ctx.strokeStyle = '#f4bc4a';
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 26px Inter, system-ui, sans-serif';
+    ctx.fillText(subLabel, 128, 222);
+
+    this.stepTex.needsUpdate = true;
+  }
+
+  setGuidance(worldPos, text, stepInfo = null) {
     if (!worldPos || !this.guidanceEnabled) {
       this.guideGroup.visible = false;
+      this.lastGuideText = '';
       return;
     }
     const moved = worldPos.distanceTo(this.guideTargetPos) > 0.14;
     if ((text && text !== this.lastGuideText) || moved) {
-      this.guideShowTimer = 3.8;
+      this.guideShowTimer = 4.2;
       this.guideIdleTimer = 0;
     }
     this.guideTargetPos.copy(worldPos);
+
+    const badgeStr = stepInfo?.stepBadge ?? (stepInfo?.step != null ? String(stepInfo.step) : '1');
+    const stepNum = stepInfo?.step ?? 1;
+    const totalSteps = stepInfo?.totalSteps ?? 0;
+    const stepSig = `${badgeStr}|${stepNum}|${totalSteps}`;
+    if (stepSig !== this.lastStepSig) {
+      this.lastStepSig = stepSig;
+      this._drawStepMedallion(badgeStr, stepNum, totalSteps);
+    }
+
     if (text && text !== this.lastGuideText) {
       this.lastGuideText = text;
       const ctx = this.guideCanvas.getContext('2d');
-      ctx.clearRect(0, 0, 440, 68);
-      this._roundRect(ctx, 2, 2, 436, 64, 14);
-      ctx.fillStyle = 'rgba(25, 25, 24, 0.94)';
+      ctx.clearRect(0, 0, 480, 72);
+      this._roundRect(ctx, 2, 2, 476, 68, 14);
+      ctx.fillStyle = 'rgba(20, 20, 18, 0.95)';
       ctx.fill();
-      ctx.strokeStyle = '#494844';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#f4bc4a';
+      ctx.lineWidth = 2.5;
       ctx.stroke();
 
-      ctx.fillStyle = '#e7b96b';
-      ctx.beginPath();
-      ctx.arc(26, 34, 6, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#eeeeec';
-      ctx.font = '500 22px Inter, system-ui, sans-serif';
-      ctx.fillText(text.slice(0, 32), 44, 42);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#f5f5f2';
+      ctx.font = '600 22px Inter, system-ui, sans-serif';
+      ctx.fillText(text.slice(0, 34), 240, 37);
       this.guideTex.needsUpdate = true;
     }
   }
@@ -269,27 +343,18 @@ export class FloatingHUD3D {
       const dist = toTarget.length();
       const aimDot = dist > 0.01 ? camDir.dot(toTarget.normalize()) : 0;
 
-      if (aimDot > 0.992 && dist < 1.35) {
-        this.guideShowTimer = Math.min(this.guideShowTimer, 0.35);
-      }
-      if (this.guideShowTimer > 0) {
-        this.guideShowTimer -= dt;
-        this.guideIdleTimer = 0;
-        const alpha = Math.min(1, Math.max(0, this.guideShowTimer / 0.75));
-        this.arrowMat.opacity = alpha;
-        this.haloMat.opacity = 0.65 * alpha;
-        // Hide text badge whenever user is hovering an interactive target so UI never overlaps
-        this.guideBadge.visible = !this.hoverActive && alpha > 0.04;
-        this.guideBadgeMat.opacity = this.hoverActive ? 0 : alpha;
-        this.guideGroup.visible = alpha > 0.02;
-      } else {
-        this.guideGroup.visible = false;
-        this.guideIdleTimer += dt;
-        if (this.guideIdleTimer > 18.0) {
-          this.guideShowTimer = 2.4;
-          this.guideIdleTimer = 0;
-        }
-      }
+      const aimingDirect = aimDot > 0.985 && dist < 1.45;
+      // Keep arrow & numbered step badge persistently visible (softly dimmed when aiming straight at target)
+      const pulse = 0.88 + 0.12 * Math.sin(this.guideTime * 3.8);
+      const alpha = aimingDirect ? 0.42 : pulse;
+      this.arrowMat.opacity = alpha;
+      this.haloMat.opacity = 0.7 * alpha;
+      this.stepBadgeMat.opacity = aimingDirect ? 0.58 : 1.0;
+      this.stepBadge.visible = true;
+      // Hide wide text badge when user is hovering an interactive target so reticle pill never overlaps
+      this.guideBadge.visible = !this.hoverActive && !aimingDirect;
+      this.guideBadgeMat.opacity = this.guideBadge.visible ? 0.96 : 0;
+      this.guideGroup.visible = true;
     } else {
       this.guideGroup.visible = false;
     }
@@ -300,14 +365,17 @@ export class FloatingHUD3D {
       } else {
         this.guideGroup.position.lerp(this.guideTargetPos, Math.min(1, dt * 8));
       }
-      const bob = Math.sin(this.guideTime * 4.5) * 0.01;
-      this.guideGroup.children[0].position.y = 0.03 + bob;
-      this.guideGroup.children[1].position.y = 0.062 + bob;
+      const bob = Math.sin(this.guideTime * 4.5) * 0.012;
+      this.guideGroup.children[0].position.y = 0.036 + bob;
+      this.guideGroup.children[1].position.y = 0.078 + bob;
       this.guideGroup.children[0].rotation.y += dt * 1.8;
       const s = 1.0 + 0.1 * Math.sin(this.guideTime * 5.0);
       this.guideGroup.children[2].scale.set(s, s, 1);
+      this.stepBadge.position.y = 0.185 + bob * 0.8;
+      this.guideBadge.position.y = 0.285 + bob * 0.8;
       const camWorld = new THREE.Vector3();
       this.camera.getWorldPosition(camWorld);
+      this.stepBadge.lookAt(camWorld);
       this.guideBadge.lookAt(camWorld);
     }
 

@@ -1,5 +1,7 @@
+import 'aframe';
 import * as THREE from 'three';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { registerBaristaAFrameComponents } from './aframe-components.js';
 import { TexturesPBR } from './TexturesPBR.js';
 import { AdaptiveMaterialRegistry, PuddingWobbleSystem } from './FluidAndFoamShaders.js';
 import { AudioEngine } from './AudioEngine.js';
@@ -10,9 +12,7 @@ import { RecipeOrderSystem } from './RecipeOrderSystem.js';
 import { SingleReticleController } from './SingleReticleController.js';
 import { FloatingHUD3D } from './FloatingHUD3D.js';
 
-const container = document.getElementById('app');
-
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+function mountBaristaEngine({ sceneEl, scene, renderer, playerRig, camera }) {
 const isCoarseOrMobile = window.matchMedia?.('(pointer: coarse)')?.matches || window.innerWidth <= 768;
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, isCoarseOrMobile ? 1.15 : 1.5));
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -21,15 +21,13 @@ renderer.toneMappingExposure = 1.06;
 renderer.shadowMap.enabled = !isCoarseOrMobile;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.xr.enabled = true;
-container.appendChild(renderer.domElement);
 
-const scene = new THREE.Scene();
-const playerRig = new THREE.Group();
-scene.add(playerRig);
-
-const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.04, 40);
+camera.fov = 58;
+camera.near = 0.04;
+camera.far = 40;
+camera.aspect = window.innerWidth / window.innerHeight;
 camera.position.set(0, 1.62, 0);
-playerRig.add(camera);
+camera.updateProjectionMatrix();
 
 const stereoCamera = new THREE.StereoCamera();
 stereoCamera.eyeSep = 0.064;
@@ -46,6 +44,7 @@ const equip = new EquipmentManager(world, textures, matRegistry);
 const ingredients = new IngredientsSystem(world, equip, textures, matRegistry, puddingSys);
 const recipes = new RecipeOrderSystem(world, ingredients, audio, floatingHud);
 const reticle = new SingleReticleController(camera, playerRig, renderer, world, equip, ingredients, recipes, audio, puddingSys, floatingHud);
+const stepBeaconEl = sceneEl.querySelector('#barista-step-beacon');
 
 recipes.refreshDisplays(true);
 
@@ -408,13 +407,9 @@ window.addEventListener('resize', () => {
   renderer.setSize(w, h);
 });
 
-const clock = new THREE.Clock();
 let slowFrames = 0;
 
-renderer.setAnimationLoop(() => {
-  const dt = Math.min(clock.getDelta(), 0.05);
-  const time = clock.elapsedTime;
-
+function tick(dt, time) {
   if (!renderer.xr.isPresenting && qualityLevel === 'balanced') {
     if (dt > 0.04) slowFrames++;
     else slowFrames = Math.max(0, slowFrames - 1);
@@ -442,34 +437,36 @@ renderer.setAnimationLoop(() => {
 
   if (!reticle.uiModalOpen && !reticle.orbitActive) {
     const guide = recipes.computeGuidanceTarget(equip, reticle.held);
-    floatingHud.setGuidance(guide?.pos ?? null, guide?.text ?? '');
+    floatingHud.setGuidance(guide?.pos ?? null, guide?.text ?? '', guide);
+    stepBeaconEl?.components?.['barista-step-beacon']?.syncGuidance(guide);
   } else {
-    floatingHud.setGuidance(null, '');
+    floatingHud.setGuidance(null, '', null);
+    stepBeaconEl?.components?.['barista-step-beacon']?.syncGuidance(null);
   }
   floatingHud.update(dt, renderer.xr.isPresenting);
+}
 
-  if (stereoEnabled && !renderer.xr.isPresenting) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    const halfW = Math.floor(w * 0.5);
-    camera.aspect = halfW / h;
-    camera.updateProjectionMatrix();
-    scene.updateMatrixWorld();
-    stereoCamera.update(camera);
+function renderStereoIfActive(origRender) {
+  if (!(stereoEnabled && !renderer.xr.isPresenting)) return false;
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const halfW = Math.floor(w * 0.5);
+  camera.aspect = halfW / h;
+  camera.updateProjectionMatrix();
+  scene.updateMatrixWorld();
+  stereoCamera.update(camera);
 
-    renderer.setScissorTest(true);
-    renderer.setViewport(0, 0, halfW, h);
-    renderer.setScissor(0, 0, halfW, h);
-    renderer.render(scene, stereoCamera.cameraL);
+  renderer.setScissorTest(true);
+  renderer.setViewport(0, 0, halfW, h);
+  renderer.setScissor(0, 0, halfW, h);
+  origRender(scene, stereoCamera.cameraL);
 
-    renderer.setViewport(halfW, 0, w - halfW, h);
-    renderer.setScissor(halfW, 0, w - halfW, h);
-    renderer.render(scene, stereoCamera.cameraR);
-    renderer.setScissorTest(false);
-  } else {
-    renderer.render(scene, camera);
-  }
-});
+  renderer.setViewport(halfW, 0, w - halfW, h);
+  renderer.setScissor(halfW, 0, w - halfW, h);
+  origRender(scene, stereoCamera.cameraR);
+  renderer.setScissorTest(false);
+  return true;
+}
 
 window.__baristaDebug = {
   getState: () => {
@@ -485,6 +482,7 @@ window.__baristaDebug = {
       };
     }
     return {
+      aframeActive: !!sceneEl?.hasLoaded,
       orderAccepted: recipes.orderAccepted,
       ticketIndex: recipes.ticketIndex,
       ticketName: recipes.activeTicket?.name,
@@ -498,6 +496,9 @@ window.__baristaDebug = {
       yaw: reticle.yaw,
       pitch: reticle.pitch,
       guideText: g?.text || null,
+      guideStep: g?.step ?? null,
+      guideTotalSteps: g?.totalSteps ?? null,
+      guideStepBadge: g?.stepBadge ?? null,
       guideScreen: screen,
     };
   },
@@ -613,6 +614,33 @@ window.__baristaDebug = {
     const v = ingredients.vessels.find((x) => x.id === id) || ingredients.vessels[0];
     return v ? { id: v.id, socket: v.currentSocket?.id || null, ...v.contents, toppings: [...v.contents.toppings] } : null;
   },
+  openCryoDrawer: (open = true) => {
+    world.animatedParts.cryoDrawer.open = !!open;
+    return world.animatedParts.cryoDrawer.open;
+  },
 };
 
 window.__bootDone?.();
+
+return {
+  sceneEl,
+  scene,
+  renderer,
+  camera,
+  world,
+  equip,
+  ingredients,
+  recipes,
+  reticle,
+  audio,
+  floatingHud,
+  tick,
+  renderStereoIfActive,
+};
+}
+
+registerBaristaAFrameComponents({ onMountEngine: mountBaristaEngine });
+const baristaSceneEl = document.getElementById('barista-scene');
+if (baristaSceneEl && !baristaSceneEl.hasAttribute('barista-engine')) {
+  baristaSceneEl.setAttribute('barista-engine', '');
+}

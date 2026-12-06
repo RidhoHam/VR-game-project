@@ -165,7 +165,7 @@ export class RecipeOrderSystem {
         } else if (v.frosted) {
           const cryoDrawer = this.world.animatedParts.cryoDrawer.mesh;
           v.inCryoDrawer = true;
-          v.mesh.position.set(v.id.endsWith('0') ? -0.10 : 0.10, -0.04, 0.02);
+          v.mesh.position.set(v.id.endsWith('0') ? -0.11 : 0.11, -0.048, 0.02);
           cryoDrawer.add(v.mesh);
         }
       }
@@ -268,7 +268,7 @@ export class RecipeOrderSystem {
             const done = states[idx];
             const cls = done ? 'done' : idx === nextIdx ? 'active' : '';
             const icon = done ? '☑' : idx === nextIdx ? '▸' : '☐';
-            return `<li class="${cls}"><span>${icon}</span><span>${c.label}</span></li>`;
+            return `<li class="${cls}"><span>${icon}</span><span>${idx + 1}. ${c.label}</span></li>`;
           })
           .join('');
       }
@@ -507,16 +507,38 @@ export class RecipeOrderSystem {
     return { pos: this._worldPosOf(vessel.mesh, 0.18), text: 'TAP: GRAB & SERVE TO TRAY' };
   }
 
+  _attachStepMeta(guide, ticket, vessel) {
+    if (!guide || !ticket) return guide;
+    const totalSteps = ticket.checks.length;
+    const onTray = !!vessel?.currentSocket?.isServingTray;
+    let idx = ticket.checks.findIndex((c) => !(vessel ? c.test(vessel, onTray) : false));
+    if (idx < 0) idx = totalSteps - 1;
+    const step = idx + 1;
+    return { ...guide, step, totalSteps, stepBadge: String(step) };
+  }
+
   computeGuidanceTarget(equip, held) {
     if (this.completedTicketIds.size >= SHOWCASE_TICKETS.length && this.mode === 'showcase') {
-      return { pos: new THREE.Vector3(2.76, 1.08, 0.24), text: 'TAP: RING BELL FOR ORBIT!' };
-    }
-
-    if (!this.orderAccepted) {
-      return { pos: new THREE.Vector3(2.76, 1.15, -0.04), text: 'TAP POS TABLET: ACCEPT ORDER' };
+      return {
+        pos: new THREE.Vector3(2.76, 1.08, 0.24),
+        text: 'TAP: RING BELL FOR ORBIT!',
+        step: SHOWCASE_TICKETS.length,
+        totalSteps: SHOWCASE_TICKETS.length,
+        stepBadge: '★',
+      };
     }
 
     const t = this.activeTicket;
+    if (!this.orderAccepted) {
+      return {
+        pos: new THREE.Vector3(2.76, 1.15, -0.04),
+        text: 'TAP POS TABLET: ACCEPT ORDER',
+        step: 0,
+        totalSteps: t?.checks?.length ?? 3,
+        stepBadge: 'POS',
+      };
+    }
+
     if (!t) return null;
 
     if (t.id === 'dirty86') {
@@ -524,156 +546,167 @@ export class RecipeOrderSystem {
       if (!v) return null;
       if (v.inCryoDrawer) {
         if (!this.world.animatedParts.cryoDrawer.open) {
-          return { pos: new THREE.Vector3(-0.02, 0.56, 0.56), text: 'TAP: OPEN -86°C DRAWER' };
+          return this._attachStepMeta({ pos: new THREE.Vector3(-0.02, 0.56, 0.56), text: 'TAP: OPEN -86°C DRAWER' }, t, v);
         }
-        return { pos: this._worldPosOf(v.mesh, 0.08), text: 'TAP: TAKE -86°C FROSTED GLASS' };
+        return this._attachStepMeta({ pos: this._worldPosOf(v.mesh, 0.12), text: 'TAP: TAKE -86°C FROSTED GLASS' }, t, v);
       }
       if (held === v && v.contents.espressoGrams < 26) {
-        return { pos: equip.machine.groups[0].dripSocket.pos.clone().add(new THREE.Vector3(0, 0.055, 0)), text: 'TAP: PLACE GLASS UNDER GROUP' };
+        return this._attachStepMeta({ pos: equip.machine.groups[0].dripSocket.pos.clone().add(new THREE.Vector3(0, 0.055, 0)), text: 'TAP: PLACE GLASS UNDER GROUP' }, t, v);
       }
-      if (v.contents.espressoGrams < 26) return this._guideEspresso(v, equip, held);
-      return this._guideServeToTray(v, held);
+      if (v.contents.espressoGrams < 26) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'aerocano') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
       if (v.contents.milkType !== 'water') {
-        return this._guideUseToolOnTarget('kettle', v.mesh, equip, held, 'TAP: GRAB GOOSENECK KETTLE', 'HOLD: POUR 93°C WATER');
+        return this._attachStepMeta(this._guideUseToolOnTarget('kettle', v.mesh, equip, held, 'TAP: GRAB GOOSENECK KETTLE', 'HOLD: POUR 93°C WATER'), t, v);
       }
       if (v.contents.foamType !== 'seasalt' || v.contents.foamAmount < 0.08) {
         const ready = equip.pitchers.find((p) => p.milkType === 'seasalt' && p.foamAmount >= 0.3);
         if (ready) {
-          return held === ready
+          const g = held === ready
             ? { pos: this._worldPosOf(v.mesh, 0.18), text: 'HOLD: POUR SEA-SALT FOAM' }
             : { pos: this._worldPosOf(ready.mesh, 0.17), text: 'TAP: GRAB COLD-FOAM PITCHER' };
+          return this._attachStepMeta(g, t, v);
         }
         const filled = equip.pitchers.find((p) => p.milkType === 'seasalt' && p.fill > 0.12);
         if (filled) {
-          return this._guideUseToolOnTarget('frother', filled.mesh, equip, held, 'TAP: GRAB FROTHER WAND', 'HOLD: WHIP COLD FOAM');
+          return this._attachStepMeta(this._guideUseToolOnTarget('frother', filled.mesh, equip, held, 'TAP: GRAB FROTHER WAND', 'HOLD: WHIP COLD FOAM'), t, v);
         }
-        return this._guideMilkIntoPitcher('seasalt', 'carton_seasalt', equip, held);
+        return this._attachStepMeta(this._guideMilkIntoPitcher('seasalt', 'carton_seasalt', equip, held), t, v);
       }
       if (!v.contents.toppings.has('salt')) {
-        return this._guideUseToolOnTarget('top_salt', v.mesh, equip, held, 'TAP: GRAB FLAKY SEA-SALT', 'TAP: SPRINKLE SEA-SALT');
+        return this._attachStepMeta(this._guideUseToolOnTarget('top_salt', v.mesh, equip, held, 'TAP: GRAB FLAKY SEA-SALT', 'TAP: SPRINKLE SEA-SALT'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'bear_cappuccino') {
       const v = this._pickTargetVessel((x) => x.style === 'ceramic');
       if (!v) return null;
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
-      if (v.contents.foamAmount < 0.08) return this._guideSteamedMicrofoam(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
+      if (v.contents.foamAmount < 0.08) return this._attachStepMeta(this._guideSteamedMicrofoam(v, equip, held), t, v);
       if (!v.contents.hasBear) {
-        return this._guideUseToolOnTarget('bear_sculpture', v.mesh, equip, held, 'TAP: GRAB 3D BEAR FOAM', 'TAP: PLACE 3D BEAR ON CUP');
+        return this._attachStepMeta(this._guideUseToolOnTarget('bear_sculpture', v.mesh, equip, held, 'TAP: GRAB 3D BEAR FOAM', 'TAP: PLACE 3D BEAR ON CUP'), t, v);
       }
       if (!v.contents.hasEtching) {
-        return this._guideUseToolOnTarget('etch_pen', v.mesh, equip, held, 'TAP: GRAB ETCHING PEN', 'HOLD + MOVE: ETCH FACE');
+        return this._attachStepMeta(this._guideUseToolOnTarget('etch_pen', v.mesh, equip, held, 'TAP: GRAB ETCHING PEN', 'HOLD + MOVE: ETCH FACE'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'dubai_pistachio') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
       if (v.contents.baseSauce !== 'pistachio') {
-        return this._guideUseToolOnTarget('bottle_pistachio', v.mesh, equip, held, 'TAP: GRAB PISTACHIO PASTE', 'HOLD: DRIZZLE BASE LAYER');
+        return this._attachStepMeta(this._guideUseToolOnTarget('bottle_pistachio', v.mesh, equip, held, 'TAP: GRAB PISTACHIO PASTE', 'HOLD: DRIZZLE BASE LAYER'), t, v);
       }
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
-      if (v.contents.foamAmount < 0.06) return this._guideSteamedMicrofoam(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
+      if (v.contents.foamAmount < 0.06) return this._attachStepMeta(this._guideSteamedMicrofoam(v, equip, held), t, v);
       if (!v.contents.toppings.has('pistachio')) {
-        return this._guideUseToolOnTarget('top_pistachio', v.mesh, equip, held, 'TAP: GRAB CRUSHED PISTACHIO', 'TAP: SPRINKLE PISTACHIOS');
+        return this._attachStepMeta(this._guideUseToolOnTarget('top_pistachio', v.mesh, equip, held, 'TAP: GRAB CRUSHED PISTACHIO', 'TAP: SPRINKLE PISTACHIOS'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'pudding_mocha') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
       if (!v.contents.hasGanacheNet) {
-        return this._guideUseToolOnTarget('bottle_ganache', v.mesh, equip, held, 'TAP: GRAB DARK CHOC GANACHE', 'HOLD: DRIZZLE GANACHE NET');
+        return this._attachStepMeta(this._guideUseToolOnTarget('bottle_ganache', v.mesh, equip, held, 'TAP: GRAB DARK CHOC GANACHE', 'HOLD: DRIZZLE GANACHE NET'), t, v);
       }
       if (!v.contents.hasIce) {
-        return held?.id === 'ice_scoop'
+        const g = held?.id === 'ice_scoop'
           ? { pos: this._worldPosOf(v.mesh, 0.18), text: 'TAP: ADD CRYSTAL ICE' }
           : { pos: new THREE.Vector3(0.56, 1.06, 0.18), text: 'TAP: SCOOP CRYSTAL ICE' };
+        return this._attachStepMeta(g, t, v);
       }
       if (v.contents.milkAmount < 0.12) {
         if (!this.world.animatedParts.fridge.open) {
-          return { pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' };
+          return this._attachStepMeta({ pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' }, t, v);
         }
-        return this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK INTO GLASS');
+        return this._attachStepMeta(this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK INTO GLASS'), t, v);
       }
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
       if (!v.contents.hasPudding) {
-        return held?.id === 'pudding_garnish'
+        const g = held?.id === 'pudding_garnish'
           ? { pos: this._worldPosOf(v.mesh, 0.18), text: 'TAP: TOP CARAMEL PUDDING' }
           : { pos: new THREE.Vector3(1.78, 1.06, -0.18), text: 'TAP: PICK CARAMEL PUDDING' };
+        return this._attachStepMeta(g, t, v);
       }
       if (!v.contents.toppings.has('biscoff') && !v.contents.hasBiscoff) {
-        return this._guideUseToolOnTarget('top_biscoff', v.mesh, equip, held, 'TAP: GRAB BISCOFF CRUMBS', 'TAP: GARNISH BISCOFF');
+        return this._attachStepMeta(this._guideUseToolOnTarget('top_biscoff', v.mesh, equip, held, 'TAP: GRAB BISCOFF CRUMBS', 'TAP: GARNISH BISCOFF'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'espresso_tonic') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
       if (!v.contents.hasIce) {
-        return held?.id === 'ice_scoop'
+        const g = held?.id === 'ice_scoop'
           ? { pos: this._worldPosOf(v.mesh, 0.18), text: 'TAP: ADD CRYSTAL ICE' }
           : { pos: new THREE.Vector3(0.56, 1.06, 0.18), text: 'TAP: SCOOP CRYSTAL ICE' };
+        return this._attachStepMeta(g, t, v);
       }
       if (v.contents.milkType !== 'tonic') {
-        if (!this.world.animatedParts.fridge.open) return { pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' };
-        return this._guideUseToolOnTarget('bottle_tonic', v.mesh, equip, held, 'TAP: GRAB TONIC WATER', 'HOLD: POUR TONIC');
+        if (!this.world.animatedParts.fridge.open) {
+          return this._attachStepMeta({ pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' }, t, v);
+        }
+        return this._attachStepMeta(this._guideUseToolOnTarget('bottle_tonic', v.mesh, equip, held, 'TAP: GRAB TONIC WATER', 'HOLD: POUR TONIC'), t, v);
       }
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
       if (!v.contents.hasCitrus) {
-        return this._guideUseToolOnTarget('citrus_slice', v.mesh, equip, held, 'TAP: PICK CITRUS SLICE', 'TAP: GARNISH CITRUS');
+        return this._attachStepMeta(this._guideUseToolOnTarget('citrus_slice', v.mesh, equip, held, 'TAP: PICK CITRUS SLICE', 'TAP: GARNISH CITRUS'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'tiramisu_latte') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
       if (v.contents.milkAmount < 0.12) {
-        if (!this.world.animatedParts.fridge.open) return { pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' };
-        return this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK');
+        if (!this.world.animatedParts.fridge.open) {
+          return this._attachStepMeta({ pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' }, t, v);
+        }
+        return this._attachStepMeta(this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK'), t, v);
       }
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
       if (v.contents.foamType !== 'mascarpone') {
-        return this._guideUseToolOnTarget('jar_mascarpone', v.mesh, equip, held, 'TAP: GRAB MASCARPONE', 'HOLD: TOP MASCARPONE CAP');
+        return this._attachStepMeta(this._guideUseToolOnTarget('jar_mascarpone', v.mesh, equip, held, 'TAP: GRAB MASCARPONE', 'HOLD: TOP MASCARPONE CAP'), t, v);
       }
       if (!v.contents.hasStencil) {
-        return this._guideUseToolOnTarget('cocoa_shaker', v.mesh, equip, held, 'TAP: GRAB COCOA SHAKER', 'TAP: DUST COCOA STENCIL');
+        return this._attachStepMeta(this._guideUseToolOnTarget('cocoa_shaker', v.mesh, equip, held, 'TAP: GRAB COCOA SHAKER', 'TAP: DUST COCOA STENCIL'), t, v);
       }
       if (!v.contents.hasLadyfinger) {
-        return this._guideUseToolOnTarget('ladyfinger', v.mesh, equip, held, 'TAP: PICK LADYFINGER', 'TAP: ADD LADYFINGER');
+        return this._attachStepMeta(this._guideUseToolOnTarget('ladyfinger', v.mesh, equip, held, 'TAP: PICK LADYFINGER', 'TAP: ADD LADYFINGER'), t, v);
       }
-      return this._guideServeToTray(v, held);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     if (t.id === 'ube_latte') {
       const v = this._pickTargetVessel((x) => x.style === 'glass' && !x.frosted);
       if (!v) return null;
       if (v.contents.baseSauce !== 'ube') {
-        return this._guideUseToolOnTarget('bottle_ube', v.mesh, equip, held, 'TAP: GRAB ROYAL UBE', 'HOLD: DRIZZLE UBE BASE');
+        return this._attachStepMeta(this._guideUseToolOnTarget('bottle_ube', v.mesh, equip, held, 'TAP: GRAB ROYAL UBE', 'HOLD: DRIZZLE UBE BASE'), t, v);
       }
       if (!v.contents.hasIce) {
-        return held?.id === 'ice_scoop'
+        const g = held?.id === 'ice_scoop'
           ? { pos: this._worldPosOf(v.mesh, 0.18), text: 'TAP: ADD CRYSTAL ICE' }
           : { pos: new THREE.Vector3(0.56, 1.06, 0.18), text: 'TAP: SCOOP CRYSTAL ICE' };
+        return this._attachStepMeta(g, t, v);
       }
       if (v.contents.milkAmount < 0.12) {
-        if (!this.world.animatedParts.fridge.open) return { pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' };
-        return this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK');
+        if (!this.world.animatedParts.fridge.open) {
+          return this._attachStepMeta({ pos: new THREE.Vector3(-0.98, 0.72, 0.56), text: 'TAP: OPEN MILK FRIDGE' }, t, v);
+        }
+        return this._attachStepMeta(this._guideUseToolOnTarget('jug_whole', v.mesh, equip, held, 'TAP: GRAB WHOLE MILK', 'HOLD: POUR MILK'), t, v);
       }
-      if (v.contents.espressoGrams < 24) return this._guideEspresso(v, equip, held);
-      return this._guideServeToTray(v, held);
+      if (v.contents.espressoGrams < 24) return this._attachStepMeta(this._guideEspresso(v, equip, held), t, v);
+      return this._attachStepMeta(this._guideServeToTray(v, held), t, v);
     }
 
     return null;

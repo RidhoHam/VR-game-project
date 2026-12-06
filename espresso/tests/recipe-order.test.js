@@ -165,7 +165,7 @@ function createHarness() {
   };
 
   const recipes = new RecipeOrderSystem(world, ingredients, audio, hud);
-  return { recipes, vessels, world, traySockets, equip, pf, sounds, notifications, resetCalls, getGuidePulses: () => guidePulses };
+  return { recipes, ingredients, vessels, world, traySockets, equip, pf, sounds, notifications, resetCalls, getGuidePulses: () => guidePulses };
 }
 
 function placeOnTray(vessel, traySocket) {
@@ -316,6 +316,42 @@ describe('RecipeOrderSystem POS -> Station 1-4 -> Tray Flow', () => {
 
     expect(recipes.completedTicketIds.size).toBe(0);
     expect(sounds.includes('success')).toBe(false);
+  });
+
+  test('computeGuidanceTarget exposes matching step numbers & recovers cleanly after trash reset', () => {
+    const { recipes, equip, vessels, ingredients, world } = createHarness();
+    const gPos = recipes.computeGuidanceTarget(equip, null);
+    expect(gPos.step).toBe(0);
+    expect(gPos.stepBadge).toBe('POS');
+    expect(gPos.totalSteps).toBe(3);
+
+    recipes.acceptOrder();
+    const g1 = recipes.computeGuidanceTarget(equip, null);
+    expect(g1.step).toBe(1);
+    expect(g1.stepBadge).toBe('1');
+    expect(g1.totalSteps).toBe(3);
+
+    // Open cryo drawer and take frosted glass -> Step 2 (Pull espresso)
+    world.animatedParts.cryoDrawer.open = true;
+    const vFrost = vessels[0];
+    vFrost.inCryoDrawer = false;
+    const g2 = recipes.computeGuidanceTarget(equip, null);
+    expect(g2.step).toBe(2);
+    expect(g2.stepBadge).toBe('2');
+
+    // Pull espresso -> Step 3 (Serve to tray)
+    vFrost.contents.espressoGrams = 36;
+    const g3 = recipes.computeGuidanceTarget(equip, null);
+    expect(g3.step).toBe(3);
+    expect(g3.stepBadge).toBe('3');
+
+    // Simulate trash disposal reset -> safely returns to Step 2 without soft-lock
+    ingredients.resetVessel(vFrost);
+    expect(vFrost.contents.espressoGrams).toBe(0);
+    expect(vFrost.contents.milkType).toBe('cryo86');
+    const gAfterTrash = recipes.computeGuidanceTarget(equip, null);
+    expect(gAfterTrash.step).toBe(2);
+    expect(gAfterTrash.stepBadge).toBe('2');
   });
 });
 

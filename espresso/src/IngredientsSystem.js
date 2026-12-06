@@ -85,21 +85,39 @@ export class IngredientsSystem {
       grp.add(outerMesh);
 
       if (cfg.frosted) {
-        // Ice crystal frost rim on -86°C borosilicate glass (non-depth-writing so interior liquid stays crisp)
+        // Ice crystal frost rim + crisp frosted lip ring & easy-grab collider on -86°C borosilicate glass
         const frostRim = new THREE.Mesh(
           new THREE.CylinderGeometry(rTop + 0.001, rBot + 0.001, h * 0.85, 24, 1, true),
           new THREE.MeshStandardMaterial({
-            color: 0xdff4ff,
+            color: 0xecf8ff,
+            emissive: 0x1e4e68,
+            emissiveIntensity: 0.28,
             transparent: true,
-            opacity: 0.22,
+            opacity: 0.34,
             depthWrite: false,
-            roughness: 0.82,
+            roughness: 0.72,
             side: THREE.DoubleSide,
           })
         );
         frostRim.position.y = h * 0.44;
         frostRim.renderOrder = 5;
         grp.add(frostRim);
+
+        const topFrostRing = new THREE.Mesh(
+          new THREE.TorusGeometry(rTop, 0.0022, 8, 24),
+          new THREE.MeshStandardMaterial({ color: 0xf4fbff, emissive: 0x4bc5e8, emissiveIntensity: 0.35, roughness: 0.45 })
+        );
+        topFrostRing.rotation.x = Math.PI / 2;
+        topFrostRing.position.y = h;
+        grp.add(topFrostRing);
+
+        // Generous invisible collider so grabbing frosted glass inside the open cryo tray is effortless
+        const grabHit = new THREE.Mesh(
+          new THREE.CylinderGeometry(rTop + 0.012, rBot + 0.012, h + 0.025, 16),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+        );
+        grabHit.position.y = h * 0.52;
+        grp.add(grabHit);
       }
     }
 
@@ -329,7 +347,7 @@ export class IngredientsSystem {
         rBot: 0.029,
         height: 0.108,
       });
-      fg.mesh.position.set(-0.10 + i * 0.20, -0.04, 0.02);
+      fg.mesh.position.set(-0.11 + i * 0.22, -0.048, 0.02);
       fg.inCryoDrawer = true;
       cryoDrawer.add(fg.mesh);
     }

@@ -743,15 +743,45 @@ export class WorldBuilder {
     cryoChassis.add(ledPanel);
 
     const cryoDrawer = new THREE.Group();
-    const cryoFace = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.30, 0.03, 2, 0.006), steelMat);
-    cryoFace.position.z = 0.20;
-    const cryoHandle = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.018, 0.03, 2, 0.005), steelMat);
-    cryoHandle.position.set(0, 0.04, 0.23);
-    const cryoTub = new THREE.Mesh(
-      new THREE.BoxGeometry(0.48, 0.24, 0.38),
-      new THREE.MeshStandardMaterial({ color: 0xb9d7e8, roughness: 0.45 })
+    const cryoInnerMat = new THREE.MeshStandardMaterial({
+      color: 0x1a2028,
+      roughness: 0.82,
+      metalness: 0.14,
+    });
+    const cryoFace = new THREE.Mesh(new RoundedBoxGeometry(0.52, 0.17, 0.028, 2, 0.006), steelMat);
+    cryoFace.position.set(0, -0.045, 0.20);
+    const cryoHandle = new THREE.Mesh(new RoundedBoxGeometry(0.28, 0.018, 0.032, 2, 0.005), steelMat);
+    cryoHandle.position.set(0, -0.015, 0.228);
+
+    // Open-top dark matte tray so white -86°C frosted glasses stand out with high contrast & unobstructed top access
+    const cryoFloor = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.02, 0.38), cryoInnerMat);
+    cryoFloor.position.set(0, -0.06, 0.0);
+    const cryoWallL = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, 0.38), cryoInnerMat);
+    cryoWallL.position.set(-0.23, -0.015, 0.0);
+    const cryoWallR = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.09, 0.38), cryoInnerMat);
+    cryoWallR.position.set(0.23, -0.015, 0.0);
+    const cryoWallBack = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 0.02), cryoInnerMat);
+    cryoWallBack.position.set(0, -0.005, -0.18);
+    const cryoLedTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(0.44, 0.008, 0.008),
+      new THREE.MeshBasicMaterial({ color: 0x56d8f5 })
     );
-    cryoDrawer.add(cryoFace, cryoHandle, cryoTub);
+    cryoLedTrim.position.set(0, 0.044, -0.168);
+
+    const coasterGeo = new THREE.RingGeometry(0.033, 0.044, 24);
+    coasterGeo.rotateX(-Math.PI / 2);
+    const coasterMat = new THREE.MeshBasicMaterial({
+      color: 0x56d8f5,
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+    });
+    const coasterL = new THREE.Mesh(coasterGeo, coasterMat);
+    coasterL.position.set(-0.11, -0.049, 0.02);
+    const coasterR = new THREE.Mesh(coasterGeo, coasterMat);
+    coasterR.position.set(0.11, -0.049, 0.02);
+
+    cryoDrawer.add(cryoFace, cryoHandle, cryoFloor, cryoWallL, cryoWallR, cryoWallBack, cryoLedTrim, coasterL, coasterR);
     cryoChassis.add(cryoDrawer);
     this.scene.add(cryoChassis);
 
@@ -759,24 +789,24 @@ export class WorldBuilder {
       mesh: cryoDrawer,
       open: false,
       closedZ: 0.02,
-      openZ: 0.36,
+      openZ: 0.45,
     };
     cryoDrawer.position.z = 0.02;
     this.registerInteractive(cryoFace, { kind: 'toggle_cryo', label: 'TAP: OPEN/CLOSE -86°C CHILLER' });
     this.registerInteractive(cryoHandle, { kind: 'toggle_cryo', label: 'TAP: OPEN/CLOSE -86°C CHILLER' });
 
-    // Cryogenic cascading vapor particles around -86°C drawer
+    // Cryogenic cascading vapor particles around -86°C drawer (kept subtle so glasses remain crystal clear)
     const cryoGeo = new THREE.BufferGeometry();
-    const cryoPos = new Float32Array(45 * 3);
-    for (let i = 0; i < 45; i++) {
-      cryoPos[i * 3] = -0.02 + (Math.random() - 0.5) * 0.38;
-      cryoPos[i * 3 + 1] = 0.35 + Math.random() * 0.32;
-      cryoPos[i * 3 + 2] = 0.64 + Math.random() * 0.22;
+    const cryoPos = new Float32Array(36 * 3);
+    for (let i = 0; i < 36; i++) {
+      cryoPos[i * 3] = -0.02 + (Math.random() - 0.5) * 0.36;
+      cryoPos[i * 3 + 1] = 0.34 + Math.random() * 0.24;
+      cryoPos[i * 3 + 2] = 0.72 + Math.random() * 0.20;
     }
     cryoGeo.setAttribute('position', new THREE.BufferAttribute(cryoPos, 3));
     const cryoMat = new THREE.PointsMaterial({
-      color: 0xe6f8ff,
-      size: 0.075,
+      color: 0xd6f3ff,
+      size: 0.055,
       transparent: true,
       opacity: 0.0,
       depthWrite: false,
@@ -1854,7 +1884,7 @@ export class WorldBuilder {
     // Cryo -86C heavy sinking vapor
     const cv = this.animatedParts.cryoVapor;
     if (cv) {
-      const openFactor = cd?.open ? 0.62 : 0.08;
+      const openFactor = cd?.open ? 0.28 : 0.05;
       cv.mat.opacity += (openFactor - cv.mat.opacity) * 0.1;
       const arr = cv.points.geometry.attributes.position.array;
       for (let i = 0; i < arr.length; i += 3) {

@@ -312,6 +312,29 @@ export class AudioEngine {
     this.playTone(open ? 180 : 240, 0.11, 'triangle', 0.1, open ? 280 : 140);
   }
 
+  playTrashDispose() {
+    if (!this.ctx || this.muted) return;
+    // Brief stainless pedal-lid clack + soft disposal whoosh
+    this.playTone(150, 0.12, 'triangle', 0.22, 68);
+    setTimeout(() => this.playTone(230, 0.08, 'sine', 0.14, 120), 95);
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.frequency.exponentialRampToValueAtTime(320, now + 0.18);
+    bp.Q.value = 1.2;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.14, now);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.2);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(now);
+    src.stop(now + 0.22);
+  }
+
   playServiceBell() {
     if (!this.ctx || this.muted) return;
     const partials = [

@@ -141,6 +141,34 @@ async function runSmoke() {
     await page.click('#btn-mode');
     await page.waitForTimeout(200);
 
+    // Verify A-Frame scene host, SHINECON player entity, Trash Bin, and Step Beacon metadata
+    const aframeCheck = await page.evaluate(() => {
+      const scene = document.getElementById('barista-scene');
+      const player = document.getElementById('player');
+      const trash = document.getElementById('barista-trash-bin');
+      const beacon = document.getElementById('barista-step-beacon');
+      const st = window.__baristaDebug?.getState?.();
+      const interactives = window.__baristaDebug?.listInteractives?.() || [];
+      return {
+        hasScene: scene?.tagName === 'A-SCENE',
+        hasPlayer: !!player?.hasAttribute?.('shinecon-controller'),
+        hasTrashEntity: !!trash?.hasAttribute?.('barista-trash-bin'),
+        hasBeaconEntity: !!beacon?.hasAttribute?.('barista-step-beacon'),
+        hasTrashInteractive: interactives.some((i) => i.kind === 'trash_bin'),
+        aframeActive: !!st?.aframeActive,
+        guideStepBadge: st?.guideStepBadge,
+        guideTotalSteps: st?.guideTotalSteps,
+      };
+    });
+    assert.equal(aframeCheck.hasScene, true, 'Missing <a-scene id="barista-scene">');
+    assert.equal(aframeCheck.hasPlayer, true, 'Missing A-Frame shinecon-controller on #player');
+    assert.equal(aframeCheck.hasTrashEntity, true, 'Missing A-Frame barista-trash-bin entity');
+    assert.equal(aframeCheck.hasBeaconEntity, true, 'Missing A-Frame barista-step-beacon entity');
+    assert.equal(aframeCheck.hasTrashInteractive, true, 'Trash bin not registered in world.interactives');
+    assert.equal(aframeCheck.aframeActive, true, 'A-Frame scene did not report loaded');
+    assert.ok(aframeCheck.guideStepBadge, 'Missing guideStepBadge from RecipeOrderSystem');
+    assert.ok(aframeCheck.guideTotalSteps >= 1, 'Invalid guideTotalSteps');
+
     assert.deepEqual(badResponses, [], `HTTP >=400 errors: ${badResponses.join('; ')}`);
     assert.deepEqual(errors, [], `Runtime/console errors: ${errors.join('; ')}`);
     await deskCtx.close();

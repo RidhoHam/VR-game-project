@@ -41,7 +41,9 @@
       overscroll-behavior: none; -webkit-font-smoothing: antialiased;
     }
     #app { position: fixed; inset: 0; }
+    #app a-scene { width: 100%; height: 100%; display: block; }
     #app canvas { display: block; touch-action: none; cursor: grab; }
+    .a-enter-vr, .a-enter-ar, .a-orientation-modal { display: none !important; }
     body.cursor-locked #app canvas { cursor: none; }
     body.cursor-free #app canvas { cursor: crosshair; }
 
@@ -360,7 +362,26 @@
   </style>
 </head>
 <body>
-  <div id="app"></div>
+  <div id="app">
+    <a-scene
+      id="barista-scene"
+      embedded
+      light="defaultLightsEnabled: false"
+      renderer="antialias: true; colorManagement: true; toneMapping: ACESFilmic; highRefreshRate: true;"
+      vr-mode-ui="enabled: false"
+      xr-mode-ui="enabled: false"
+      device-orientation-permission-ui="enabled: false"
+    >
+      <!-- A-Frame Player Rig & Camera (synced with SingleReticleController + SHINECON Gamepad) -->
+      <a-entity id="player" position="-2.05 0 1.02" shinecon-controller="speed: 1.85; deadzone: 0.18">
+        <a-entity id="camera" camera="fov: 58; near: 0.04; far: 40" position="0 0 0" look-controls="enabled: false" wasd-controls="enabled: false"></a-entity>
+      </a-entity>
+
+      <!-- A-Frame Semantic Entities for Waste Disposal Bin & Numbered Step Guidance Beacon -->
+      <a-entity id="barista-trash-bin" barista-trash-bin="x: 0.68; y: 0; z: 0.53"></a-entity>
+      <a-entity id="barista-step-beacon" barista-step-beacon="step: POS; total: 3"></a-entity>
+    </a-scene>
+  </div>
 
   <div id="reticle" class="hidden">
     <svg viewBox="0 0 42 42">
